@@ -121,34 +121,36 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ message });
 });
 
-// 12. Start Express server
-const server = app.listen(PORT, () => {
-  console.log(`🚀 DriveX Server running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`);
-  console.log(`🔗 Allowed Client URL: ${CLIENT_URL}`);
-});
-
-// 13. Graceful Server Shutdown
-const handleGracefulShutdown = (signal: string) => {
-  console.log(`\n🛑 Received ${signal}. Initiating graceful shutdown...`);
-  server.close(async () => {
-    console.log('HTTP server closed.');
-    try {
-      await mongoose.connection.close(false);
-      console.log('MongoDB connection closed.');
-      process.exit(0);
-    } catch (err) {
-      console.error('Error during database disconnection:', err);
-      process.exit(1);
-    }
+// In Vercel, this module is imported by api/index.ts as a serverless function.
+// Keep the listener only for the existing local `npm run server` workflow.
+if (!process.env.VERCEL) {
+  const server = app.listen(PORT, () => {
+    console.log(`🚀 DriveX Server running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`);
+    console.log(`🔗 Allowed Client URL: ${CLIENT_URL}`);
   });
 
-  setTimeout(() => {
-    console.error('Forcefully terminating server after timeout.');
-    process.exit(1);
-  }, 10000);
-};
+  const handleGracefulShutdown = (signal: string) => {
+    console.log(`\n🛑 Received ${signal}. Initiating graceful shutdown...`);
+    server.close(async () => {
+      console.log('HTTP server closed.');
+      try {
+        await mongoose.connection.close(false);
+        console.log('MongoDB connection closed.');
+        process.exit(0);
+      } catch (err) {
+        console.error('Error during database disconnection:', err);
+        process.exit(1);
+      }
+    });
 
-process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
+    setTimeout(() => {
+      console.error('Forcefully terminating server after timeout.');
+      process.exit(1);
+    }, 10000);
+  };
 
-export default server;
+  process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
+}
+
+export default app;
