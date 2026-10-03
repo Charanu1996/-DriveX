@@ -425,8 +425,7 @@ function generateDeterministicRAGAnswer(
     'who', 'which', 'where', 'when', 'why', 'can', 'you', 'please', 'main', 'does'
   ]);
 
-  const queryKeywords = lowerQ
-    .match(/[\p{L}\p{N}_]+/gu) || [];
+  const queryKeywords: string[] = lowerQ.match(/[\p{L}\p{N}_]+/gu) ?? [];
   const importantKeywords = queryKeywords.filter((k) => !stopWords.has(k) && k.length > 2);
 
   // Split context into sentences
@@ -960,4 +959,3 @@ export function generateDeterministicSummary(
     takeawayLines,
   ].join('\n');
 }
-
