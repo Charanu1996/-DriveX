@@ -4,15 +4,15 @@ import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
-import { connectDB } from './config/db';
-import authRoutes from './routes/authRoutes';
-import folderRoutes from './routes/folderRoutes';
-import fileRoutes from './routes/fileRoutes';
-import searchRoutes from './routes/searchRoutes';
-import shareRoutes from './routes/shareRoutes';
-import aiRoutes from './routes/aiRoutes';
-import { getSharedWithMe } from './controllers/shareController';
-import { authenticate } from './middleware/authMiddleware';
+import { connectDB } from './config/db.js';
+import authRoutes from './routes/authRoutes.js';
+import folderRoutes from './routes/folderRoutes.js';
+import fileRoutes from './routes/fileRoutes.js';
+import searchRoutes from './routes/searchRoutes.js';
+import shareRoutes from './routes/shareRoutes.js';
+import aiRoutes from './routes/aiRoutes.js';
+import { getSharedWithMe } from './controllers/shareController.js';
+import { authenticate } from './middleware/authMiddleware.js';
 
 // 1. Load environment variables
 dotenv.config();

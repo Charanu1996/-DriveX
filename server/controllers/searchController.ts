@@ -1,11 +1,11 @@
 import { Request, Response } from 'express';
 import { Types } from 'mongoose';
-import { Folder } from '../models/Folder';
-import { FileModel } from '../models/File';
-import { Share } from '../models/Share';
-import { getAccessibleFolderIds } from '../services/authorizationService';
-import { formatFileResponse } from './fileController';
-import { formatFolderResponse } from './folderController';
+import { Folder } from '../models/Folder.js';
+import { FileModel } from '../models/File.js';
+import { Share } from '../models/Share.js';
+import { getAccessibleFolderIds } from '../services/authorizationService.js';
+import { formatFileResponse } from './fileController.js';
+import { formatFolderResponse } from './folderController.js';
 
 /**
  * Escape string for safe use in regex patterns

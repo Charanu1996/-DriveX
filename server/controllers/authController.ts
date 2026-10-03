@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { User } from '../models/User';
-import { signToken, setAuthCookie, clearAuthCookie } from '../utils/generateToken';
+import { User } from '../models/User.js';
+import { signToken, setAuthCookie, clearAuthCookie } from '../utils/generateToken.js';
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

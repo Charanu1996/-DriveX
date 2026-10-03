@@ -1,11 +1,11 @@
 import { Request, Response } from 'express';
 import mongoose, { Types } from 'mongoose';
-import { Share, ShareRole } from '../models/Share';
-import { User } from '../models/User';
-import { FileModel } from '../models/File';
-import { Folder } from '../models/Folder';
-import { formatFileResponse } from './fileController';
-import { formatFolderResponse } from './folderController';
+import { Share, ShareRole } from '../models/Share.js';
+import { User } from '../models/User.js';
+import { FileModel } from '../models/File.js';
+import { Folder } from '../models/Folder.js';
+import { formatFileResponse } from './fileController.js';
+import { formatFolderResponse } from './folderController.js';
 
 /**
  * Create or update a share on a resource

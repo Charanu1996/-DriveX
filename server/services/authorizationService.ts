@@ -1,7 +1,7 @@
 import mongoose, { Types } from 'mongoose';
-import { FileModel, IFileDocument } from '../models/File';
-import { Folder, IFolderDocument } from '../models/Folder';
-import { Share } from '../models/Share';
+import { FileModel, IFileDocument } from '../models/File.js';
+import { Folder, IFolderDocument } from '../models/Folder.js';
+import { Share } from '../models/Share.js';
 
 export type EffectivePermission = 'owner' | 'editor' | 'viewer' | 'none';
 

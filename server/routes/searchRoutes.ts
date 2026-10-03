@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { searchDrive } from '../controllers/searchController';
-import { authenticate } from '../middleware/authMiddleware';
+import { searchDrive } from '../controllers/searchController.js';
+import { authenticate } from '../middleware/authMiddleware.js';
 
 const router = Router();
 

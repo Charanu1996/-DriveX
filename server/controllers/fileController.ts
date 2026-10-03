@@ -1,16 +1,16 @@
 import { Request, Response } from 'express';
 import mongoose, { Types } from 'mongoose';
 import fs from 'fs';
-import { FileModel, IFileDocument } from '../models/File';
-import { Share } from '../models/Share';
-import { DocumentChunk } from '../models/DocumentChunk';
-import { indexDocument } from '../services/ragService';
+import { FileModel, IFileDocument } from '../models/File.js';
+import { Share } from '../models/Share.js';
+import { DocumentChunk } from '../models/DocumentChunk.js';
+import { indexDocument } from '../services/ragService.js';
 import {
   getEffectiveFilePermission,
   getEffectiveFolderPermission,
   getAccessibleFolderIds,
-} from '../services/authorizationService';
-import { cleanUpUploadedFiles } from '../middleware/uploadMiddleware';
+} from '../services/authorizationService.js';
+import { cleanUpUploadedFiles } from '../middleware/uploadMiddleware.js';
 
 const DEFAULT_QUOTA_GB = 10;
 

@@ -1,14 +1,14 @@
 import { Request, Response } from 'express';
 import mongoose, { Types } from 'mongoose';
 import fs from 'fs';
-import { Folder, IFolderDocument } from '../models/Folder';
-import { FileModel } from '../models/File';
-import { Share } from '../models/Share';
-import { DocumentChunk } from '../models/DocumentChunk';
+import { Folder, IFolderDocument } from '../models/Folder.js';
+import { FileModel } from '../models/File.js';
+import { Share } from '../models/Share.js';
+import { DocumentChunk } from '../models/DocumentChunk.js';
 import {
   getEffectiveFolderPermission,
   getAccessibleFolderIds,
-} from '../services/authorizationService';
+} from '../services/authorizationService.js';
 
 /**
  * Format folder document for API responses

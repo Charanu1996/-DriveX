@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { askAI, triggerIndex, getFileAIStatus } from '../controllers/aiController';
-import { authenticate } from '../middleware/authMiddleware';
+import { askAI, triggerIndex, getFileAIStatus } from '../controllers/aiController.js';
+import { authenticate } from '../middleware/authMiddleware.js';
 
 const router = Router();
 

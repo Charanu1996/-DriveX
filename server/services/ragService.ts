@@ -1,12 +1,12 @@
 import { Types } from 'mongoose';
-import { FileModel } from '../models/File';
-import { DocumentChunk } from '../models/DocumentChunk';
-import { Share } from '../models/Share';
-import { extractTextFromFile } from './documentExtractionService';
-import { chunkDocument } from './chunkingService';
-import { generateEmbedding, generateEmbeddings, calculateContentHash } from './embeddingService';
-import { searchSimilarChunks } from './vectorSearchService';
-import { getEffectiveFilePermission, getAccessibleFolderIds } from './authorizationService';
+import { FileModel } from '../models/File.js';
+import { DocumentChunk } from '../models/DocumentChunk.js';
+import { Share } from '../models/Share.js';
+import { extractTextFromFile } from './documentExtractionService.js';
+import { chunkDocument } from './chunkingService.js';
+import { generateEmbedding, generateEmbeddings, calculateContentHash } from './embeddingService.js';
+import { searchSimilarChunks } from './vectorSearchService.js';
+import { getEffectiveFilePermission, getAccessibleFolderIds } from './authorizationService.js';
 
 export interface AISource {
   fileId: string;

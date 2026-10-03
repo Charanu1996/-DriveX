@@ -5,8 +5,8 @@ import {
   updateShare,
   deleteShare,
   getSharedWithMe,
-} from '../controllers/shareController';
-import { authenticate } from '../middleware/authMiddleware';
+} from '../controllers/shareController.js';
+import { authenticate } from '../middleware/authMiddleware.js';
 
 const router = Router();
 

@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
-import { askDocumentAssistant, indexDocument } from '../services/ragService';
-import { getEffectiveFilePermission } from '../services/authorizationService';
+import { askDocumentAssistant, indexDocument } from '../services/ragService.js';
+import { getEffectiveFilePermission } from '../services/authorizationService.js';
 
 // In-memory per-user sliding window rate limiter
 const userRequestCounts = new Map<string, { count: number; resetTime: number }>();

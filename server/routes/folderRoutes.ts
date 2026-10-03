@@ -7,8 +7,8 @@ import {
   deleteFolder,
   toggleFolderStar,
   getStarredFolders
-} from '../controllers/folderController';
-import { authenticate } from '../middleware/authMiddleware';
+} from '../controllers/folderController.js';
+import { authenticate } from '../middleware/authMiddleware.js';
 
 const router = Router();
 

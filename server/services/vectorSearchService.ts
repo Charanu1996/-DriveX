@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { DocumentChunk } from '../models/DocumentChunk';
+import { DocumentChunk } from '../models/DocumentChunk.js';
 
 export interface ScoredChunk {
   chunkId: string;

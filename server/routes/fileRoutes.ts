@@ -11,9 +11,9 @@ import {
   getRecentFiles,
   previewFile,
   getTextPreview
-} from '../controllers/fileController';
-import { authenticate } from '../middleware/authMiddleware';
-import { handleSingleUpload } from '../middleware/uploadMiddleware';
+} from '../controllers/fileController.js';
+import { authenticate } from '../middleware/authMiddleware.js';
+import { handleSingleUpload } from '../middleware/uploadMiddleware.js';
 
 const router = Router();
 
