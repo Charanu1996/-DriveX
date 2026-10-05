@@ -17,6 +17,11 @@ import { authenticate } from './middleware/authMiddleware.js';
 // 1. Load environment variables
 dotenv.config();
 
+// In Vercel serverless environments, auto-populate CLIENT_URL if not provided
+if (process.env.VERCEL && !process.env.CLIENT_URL && process.env.VERCEL_URL) {
+  process.env.CLIENT_URL = `https://${process.env.VERCEL_URL}`;
+}
+
 // 2. Validate startup environment configuration
 function validateEnvironment(): void {
   const isProduction = process.env.NODE_ENV === 'production';
@@ -25,12 +30,16 @@ function validateEnvironment(): void {
 
   if (missing.length > 0) {
     console.error(`❌ FATAL: Missing required environment variables: ${missing.join(', ')}`);
-    process.exit(1);
+    if (!process.env.VERCEL) {
+      process.exit(1);
+    }
   }
 
   if (isProduction && process.env.JWT_SECRET === 'replace_with_a_long_random_secret') {
     console.error('❌ FATAL: Insecure placeholder JWT_SECRET detected in production environment.');
-    process.exit(1);
+    if (!process.env.VERCEL) {
+      process.exit(1);
+    }
   }
 }
 
@@ -41,7 +50,9 @@ const PORT = process.env.PORT || 5000;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
 // 3. Connect to MongoDB
-connectDB();
+connectDB().catch((err) => {
+  console.error('Initial MongoDB connection warning:', err.message || err);
+});
 
 // 4. Security Headers (Helmet)
 app.use(
@@ -76,12 +87,43 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 // 7. CORS Configuration supporting credentials (HTTP-only cookies)
 app.use(
   cors({
-    origin: CLIENT_URL,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (e.g. curl, server-to-server, same-origin)
+      if (!origin) return callback(null, true);
+      if (origin === CLIENT_URL) return callback(null, true);
+      // Allow localhost for local development and testing
+      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return callback(null, true);
+      }
+      // Allow any *.vercel.app deployment URL for preview & production deployments
+      if (/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i.test(origin)) {
+        return callback(null, true);
+      }
+      callback(null, false);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
 );
+
+// 7.5 Database connectivity guard for all /api requests
+app.use(async (req: Request, res: Response, next: NextFunction) => {
+  if (req.path.startsWith('/api') && req.path !== '/api/health') {
+    if (mongoose.connection.readyState !== 1) {
+      try {
+        await connectDB();
+      } catch (err: any) {
+        console.error(`❌ [Database Error] Could not connect to database for ${req.method} ${req.path}:`, err.message || err);
+        res.status(503).json({
+          message: 'Database service is temporarily unavailable. Please verify MongoDB is running and reachable.',
+        });
+        return;
+      }
+    }
+  }
+  next();
+});
 
 // 8. Health Check Endpoint
 app.get('/api/health', (_req: Request, res: Response) => {

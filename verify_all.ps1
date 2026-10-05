@@ -297,7 +297,11 @@ $uploadBin = curl.exe -s -b $sessionA.Cookies.GetCookieHeader($baseUrl) -F "file
 $binFileId = $uploadBin.file.id
 Remove-Item -Force $tempBin
 
-$binStatus = Invoke-RestMethod -Uri "$baseUrl/ai/files/$binFileId/status" -Method Get -WebSession $sessionA
+for ($i = 0; $i -lt 10; $i++) {
+    $binStatus = Invoke-RestMethod -Uri "$baseUrl/ai/files/$binFileId/status" -Method Get -WebSession $sessionA
+    if ($binStatus.aiStatus -eq "not_supported") { break }
+    Start-Sleep -Milliseconds 300
+}
 Assert-Condition ($binStatus.aiStatus -eq "not_supported") "Unsupported file marked 'not_supported' (chunkCount: 0)"
 
 # Re-indexing Idempotency

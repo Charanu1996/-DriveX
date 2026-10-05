@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { signToken, setAuthCookie, clearAuthCookie } from '../utils/generateToken.js';
 
@@ -26,6 +27,13 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
     if (!password || typeof password !== 'string' || password.length < 6) {
       res.status(400).json({ message: 'Password must be at least 6 characters long' });
+      return;
+    }
+
+    // Verify database connection state
+    if (mongoose.connection.readyState !== 1) {
+      console.error('❌ Registration attempt while MongoDB is not connected (readyState:', mongoose.connection.readyState, ')');
+      res.status(503).json({ message: 'Database service is currently unavailable. Please verify MongoDB is running.' });
       return;
     }
 
@@ -62,8 +70,12 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         createdAt: newUser.createdAt,
       },
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Registration error:', error);
+    if (error.name === 'MongooseServerSelectionError' || error.name === 'MongoNetworkError') {
+      res.status(503).json({ message: 'Database connection failed. Please ensure MongoDB is running.' });
+      return;
+    }
     res.status(500).json({ message: 'Failed to register user. Please try again later.' });
   }
 };
@@ -78,6 +90,13 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
     if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
       res.status(400).json({ message: 'Please provide both email and password' });
+      return;
+    }
+
+    // Verify database connection state
+    if (mongoose.connection.readyState !== 1) {
+      console.error('❌ Login attempt while MongoDB is not connected (readyState:', mongoose.connection.readyState, ')');
+      res.status(503).json({ message: 'Database service is currently unavailable. Please verify MongoDB is running.' });
       return;
     }
 
@@ -111,8 +130,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         createdAt: user.createdAt,
       },
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Login error:', error);
+    if (error.name === 'MongooseServerSelectionError' || error.name === 'MongoNetworkError') {
+      res.status(503).json({ message: 'Database connection failed. Please ensure MongoDB is running.' });
+      return;
+    }
     res.status(500).json({ message: 'Failed to log in. Please try again later.' });
   }
 };
@@ -126,6 +149,13 @@ export const getMe = async (req: Request, res: Response): Promise<void> => {
     const userId = req.userId;
     if (!userId) {
       res.status(401).json({ message: 'Not authenticated' });
+      return;
+    }
+
+    // Verify database connection state
+    if (mongoose.connection.readyState !== 1) {
+      console.error('❌ GetMe attempt while MongoDB is not connected (readyState:', mongoose.connection.readyState, ')');
+      res.status(503).json({ message: 'Database service is currently unavailable. Please verify MongoDB is running.' });
       return;
     }
 
@@ -145,8 +175,12 @@ export const getMe = async (req: Request, res: Response): Promise<void> => {
         createdAt: user.createdAt,
       },
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('GetMe error:', error);
+    if (error.name === 'MongooseServerSelectionError' || error.name === 'MongoNetworkError') {
+      res.status(503).json({ message: 'Database connection failed. Please ensure MongoDB is running.' });
+      return;
+    }
     res.status(500).json({ message: 'Failed to retrieve user profile' });
   }
 };

@@ -2,20 +2,52 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import os from 'os';
 import { Request, Response, NextFunction } from 'express';
 
-// Resolve uploads directory safely
-const uploadDirectory = path.resolve(process.cwd(), process.env.UPLOAD_DIR || 'server/storage/uploads');
+// Resolve uploads directory safely, supporting serverless (Vercel / AWS Lambda) environments
+export const getUploadDirectory = (): string => {
+  if (process.env.UPLOAD_DIR) {
+    return path.resolve(process.env.UPLOAD_DIR);
+  }
+  // Serverless runtimes like Vercel have a read-only filesystem at process.cwd(), only /tmp is writable
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), 'drivex-uploads');
+  }
+  return path.resolve(process.cwd(), 'server/storage/uploads');
+};
 
-// Ensure upload directory exists
-if (!fs.existsSync(uploadDirectory)) {
-  fs.mkdirSync(uploadDirectory, { recursive: true });
-}
+// Ensure upload directory exists lazily when needed, NEVER at module import time
+export const ensureUploadDir = (): string => {
+  const targetDir = getUploadDirectory();
+  try {
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    return targetDir;
+  } catch (err) {
+    // If the path is read-only or fails, safely fall back to os.tmpdir()
+    const fallbackDir = path.join(os.tmpdir(), 'drivex-uploads');
+    try {
+      if (!fs.existsSync(fallbackDir)) {
+        fs.mkdirSync(fallbackDir, { recursive: true });
+      }
+      return fallbackDir;
+    } catch (_fallbackErr) {
+      return os.tmpdir();
+    }
+  }
+};
 
 // Configure storage engine with unique filenames and path protection
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
-    cb(null, uploadDirectory);
+    try {
+      const uploadDir = ensureUploadDir();
+      cb(null, uploadDir);
+    } catch (err: any) {
+      cb(err, os.tmpdir());
+    }
   },
   filename: (_req, file, cb) => {
     // Generate secure random identifier + sanitized extension
