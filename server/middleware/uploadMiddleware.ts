@@ -58,9 +58,9 @@ const storage = multer.diskStorage({
   },
 });
 
-// Strict multi-file boundaries: Maximum 3 files, each file strictly less than 3 MB
+// Strict multi-file boundaries: Maximum 3 files, each file up to 3 GB
 const MAX_UPLOAD_FILES = 3;
-const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB (3,145,728 bytes)
+const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024 * 1024; // 3 GB (3,221,225,472 bytes)
 
 const upload = multer({
   storage,
@@ -91,7 +91,7 @@ export const handleUpload = (req: Request, res: Response, next: NextFunction): v
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
           res.status(413).json({
-            message: 'Each file must be smaller than 3 MB.',
+            message: 'Each file must not exceed 3 GB.',
           });
           return;
         }
@@ -111,12 +111,12 @@ export const handleUpload = (req: Request, res: Response, next: NextFunction): v
       return;
     }
 
-    // Backend independent enforcement 2: Each file must be LESS THAN 3 MB
+    // Backend independent enforcement 2: Each file must be <= 3 GB
     for (const f of rawFiles) {
-      if (f.size >= MAX_FILE_SIZE_BYTES) {
+      if (f.size > MAX_FILE_SIZE_BYTES) {
         await cleanUpUploadedFiles(rawFiles);
         res.status(413).json({
-          message: 'Each file must be smaller than 3 MB.',
+          message: 'Each file must not exceed 3 GB.',
         });
         return;
       }

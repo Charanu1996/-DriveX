@@ -45,7 +45,7 @@ export const formatFileResponse = (f: IFileDocument) => ({
 });
 
 /**
- * Upload one or multiple files (Max 3 files, each file strictly less than 3 MB)
+ * Upload one or multiple files (Max 3 files, each file up to 3 GB)
  * POST /api/files/upload
  */
 export const uploadFile = async (req: Request, res: Response): Promise<void> => {
@@ -71,12 +71,12 @@ export const uploadFile = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    // Backend independent enforcement: each file must be strictly less than 3 MB
-    const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024;
+    // Backend independent enforcement: each file must not exceed 3 GB
+    const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024 * 1024;
     for (const f of rawFiles) {
-      if (f.size >= MAX_FILE_SIZE_BYTES) {
+      if (f.size > MAX_FILE_SIZE_BYTES) {
         await cleanUpUploadedFiles(rawFiles);
-        res.status(413).json({ message: 'Each file must be smaller than 3 MB.' });
+        res.status(413).json({ message: 'Each file must not exceed 3 GB.' });
         return;
       }
     }

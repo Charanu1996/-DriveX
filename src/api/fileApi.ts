@@ -55,7 +55,7 @@ export const fileApi = {
   },
 
   /**
-   * Upload multiple files (up to 3, strictly < 3 MB each) with progress tracking
+   * Upload multiple files (up to 3, up to 3 GB each) with progress tracking
    */
   uploadFiles(
     files: File[],
@@ -69,10 +69,10 @@ export const fileApi = {
       if (files.length > 3) {
         return reject(new ApiError('Maximum 3 files can be uploaded at once.', 400));
       }
-      const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024;
+      const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024 * 1024;
       for (const f of files) {
-        if (f.size >= MAX_FILE_SIZE_BYTES) {
-          return reject(new ApiError('Each file must be smaller than 3 MB.', 413));
+        if (f.size > MAX_FILE_SIZE_BYTES) {
+          return reject(new ApiError('Each file must not exceed 3 GB.', 413));
         }
       }
 

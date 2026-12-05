@@ -18,7 +18,8 @@ interface SelectedFileItem {
 }
 
 const MAX_FILES = 3;
-const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB (3,145,728 bytes)
+const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024 * 1024; // 3 GB (3,221,225,472 bytes)
+const SIZE_LIMIT_ERROR = 'Each file must not exceed 3 GB.';
 
 export const FileUploadModal: React.FC<FileUploadModalProps> = ({
   isOpen,
@@ -65,8 +66,8 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       if (isDuplicate) continue;
 
       let fileError: string | undefined;
-      if (file.size >= MAX_FILE_SIZE_BYTES) {
-        fileError = 'Each file must be smaller than 3 MB.';
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        fileError = SIZE_LIMIT_ERROR;
         hasSizeError = true;
       }
 
@@ -79,7 +80,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
     }
 
     if (hasSizeError) {
-      setGeneralError('Each file must be smaller than 3 MB.');
+      setGeneralError(SIZE_LIMIT_ERROR);
     }
 
     setSelectedFiles((prev) => {
@@ -134,7 +135,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
 
     // If remaining files are all valid, clear general size error
     const anyErrors = remaining.some((item) => item.error);
-    if (!anyErrors && generalError === 'Each file must be smaller than 3 MB.') {
+    if (!anyErrors && generalError === SIZE_LIMIT_ERROR) {
       setGeneralError(null);
     }
     if (remaining.length <= MAX_FILES && generalError === 'Maximum 3 files can be uploaded at once.') {
@@ -152,10 +153,10 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
       return;
     }
 
-    // Independent frontend validation: Each file < 3 MB
-    const invalidFiles = selectedFiles.filter((item) => item.file.size >= MAX_FILE_SIZE_BYTES);
+    // Independent frontend validation: Each file <= 3 GB
+    const invalidFiles = selectedFiles.filter((item) => item.file.size > MAX_FILE_SIZE_BYTES);
     if (invalidFiles.length > 0) {
-      setGeneralError('Each file must be smaller than 3 MB.');
+      setGeneralError(SIZE_LIMIT_ERROR);
       return;
     }
 
@@ -193,12 +194,13 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
   const formatFileSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
 
   if (!isOpen) return null;
 
-  const hasInvalidFile = selectedFiles.some((item) => item.error || item.file.size >= MAX_FILE_SIZE_BYTES);
+  const hasInvalidFile = selectedFiles.some((item) => item.error || item.file.size > MAX_FILE_SIZE_BYTES);
   const canUpload = selectedFiles.length > 0 && selectedFiles.length <= MAX_FILES && !hasInvalidFile && !isUploading;
 
   return (
@@ -282,7 +284,7 @@ export const FileUploadModal: React.FC<FileUploadModalProps> = ({
                         Drag & drop files here, or <span className="text-blue-600 underline">browse</span>
                       </p>
                       <p className="text-xs text-slate-400 mt-1">
-                        Up to 3 files • Maximum 3 MB per file
+                        Up to 3 files • Maximum 3 GB per file
                       </p>
                     </div>
                   </div>

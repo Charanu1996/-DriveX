@@ -178,6 +178,8 @@ if (!process.env.VERCEL) {
     console.log(`🚀 DriveX Server running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`);
     console.log(`🔗 Allowed Client URL: ${CLIENT_URL}`);
   });
+  // Allow long-running multi-GB file uploads without premature request timeout
+  server.requestTimeout = 0;
 
   const handleGracefulShutdown = (signal: string) => {
     console.log(`\n🛑 Received ${signal}. Initiating graceful shutdown...`);
