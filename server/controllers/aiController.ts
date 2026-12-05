@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import mongoose from 'mongoose';
+import { isValidId } from '../config/db.js';
 import { askDocumentAssistant, indexDocument } from '../services/ragService.js';
 import { getEffectiveFilePermission } from '../services/authorizationService.js';
 
@@ -59,7 +59,7 @@ export const askAI = async (req: Request, res: Response): Promise<void> => {
     // Validate fileId if provided
     let targetFileId: string | undefined = undefined;
     if (fileId) {
-      if (typeof fileId !== 'string' || !mongoose.Types.ObjectId.isValid(fileId)) {
+      if (!isValidId(fileId)) {
         res.status(400).json({ message: 'Invalid file ID' });
         return;
       }
@@ -92,7 +92,7 @@ export const triggerIndex = async (req: Request, res: Response): Promise<void> =
     }
 
     const fileId = req.params.fileId as string;
-    if (!fileId || !mongoose.Types.ObjectId.isValid(fileId)) {
+    if (!isValidId(fileId)) {
       res.status(400).json({ message: 'Invalid file ID' });
       return;
     }
@@ -132,7 +132,7 @@ export const getFileAIStatus = async (req: Request, res: Response): Promise<void
     }
 
     const fileId = req.params.fileId as string;
-    if (!fileId || !mongoose.Types.ObjectId.isValid(fileId)) {
+    if (!isValidId(fileId)) {
       res.status(400).json({ message: 'Invalid file ID' });
       return;
     }

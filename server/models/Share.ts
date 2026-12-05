@@ -1,77 +1,113 @@
-import { Schema, model, Document, Model, Types } from 'mongoose';
+import { BaseRecord, JsonCollection } from '../config/db.js';
 
 export type ShareResourceType = 'file' | 'folder';
 export type ShareRole = 'viewer' | 'editor';
 
 export interface IShare {
   resourceType: ShareResourceType;
-  resourceId: Types.ObjectId;
-  owner: Types.ObjectId;
-  sharedWith: Types.ObjectId;
+  resourceId: string;
+  owner: string;
+  sharedWith: string;
   role: ShareRole;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export interface IShareDocument extends IShare, Document {
-  _id: Types.ObjectId;
-}
+export interface IShareDocument extends IShare, BaseRecord {}
 
-const ShareSchema = new Schema<IShareDocument>(
-  {
-    resourceType: {
-      type: String,
-      enum: ['file', 'folder'],
-      required: [true, 'Resource type is required'],
-      index: true,
-    },
-    resourceId: {
-      type: Schema.Types.ObjectId,
-      required: [true, 'Resource ID is required'],
-      index: true,
-    },
-    owner: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
-      required: [true, 'Owner is required'],
-      index: true,
-    },
-    sharedWith: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
-      required: [true, 'Shared-with user is required'],
-      index: true,
-    },
-    role: {
-      type: String,
-      enum: ['viewer', 'editor'],
-      required: [true, 'Share role is required'],
-      default: 'viewer',
-    },
+const shareCollection = new JsonCollection<IShareDocument>('shares.json');
+
+export const Share = {
+  async findOne(
+    resourceType: ShareResourceType,
+    resourceId: string,
+    sharedWith: string
+  ): Promise<IShareDocument | null> {
+    return shareCollection.findOne(
+      (s) =>
+        s.resourceType === resourceType &&
+        s.resourceId === resourceId &&
+        s.sharedWith === sharedWith
+    );
   },
-  {
-    timestamps: true,
-    toJSON: {
-      transform(_doc, ret: Record<string, any>) {
-        ret.id = ret._id ? ret._id.toString() : undefined;
-        ret.resourceId = ret.resourceId ? ret.resourceId.toString() : undefined;
-        ret.owner = ret.owner ? ret.owner.toString() : undefined;
-        ret.sharedWith = ret.sharedWith ? ret.sharedWith.toString() : undefined;
-        delete ret._id;
-        delete ret.__v;
-        return ret;
-      },
-    },
-  }
-);
 
-// Prevent duplicate direct shares for the same resource and target user
-ShareSchema.index(
-  { resourceType: 1, resourceId: 1, sharedWith: 1 },
-  { unique: true }
-);
+  async findOneByIdAndOwner(id: string, owner: string): Promise<IShareDocument | null> {
+    return shareCollection.findOne((s) => s._id === id && s.owner === owner);
+  },
 
-// Compound index for querying all shares on a resource
-ShareSchema.index({ resourceType: 1, resourceId: 1 });
+  async findByRecipientAndType(
+    sharedWith: string,
+    resourceType: ShareResourceType
+  ): Promise<IShareDocument[]> {
+    return shareCollection.findMany(
+      (s) => s.sharedWith === sharedWith && s.resourceType === resourceType
+    );
+  },
 
-export const Share: Model<IShareDocument> = model<IShareDocument>('Share', ShareSchema);
+  async findByRecipient(sharedWith: string): Promise<IShareDocument[]> {
+    const shares = await shareCollection.findMany((s) => s.sharedWith === sharedWith);
+    return shares.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  },
+
+  async findByResourceAndOwner(
+    resourceType: ShareResourceType,
+    resourceId: string,
+    owner: string
+  ): Promise<IShareDocument[]> {
+    return shareCollection.findMany(
+      (s) =>
+        s.resourceType === resourceType &&
+        s.resourceId === resourceId &&
+        s.owner === owner
+    );
+  },
+
+  async upsert(data: {
+    resourceType: ShareResourceType;
+    resourceId: string;
+    owner: string;
+    sharedWith: string;
+    role: ShareRole;
+  }): Promise<IShareDocument> {
+    return shareCollection.upsert(
+      (s) =>
+        s.resourceType === data.resourceType &&
+        s.resourceId === data.resourceId &&
+        s.sharedWith === data.sharedWith,
+      () => ({
+        resourceType: data.resourceType,
+        resourceId: data.resourceId,
+        owner: data.owner,
+        sharedWith: data.sharedWith,
+        role: data.role,
+      }),
+      {
+        owner: data.owner,
+        role: data.role,
+      }
+    );
+  },
+
+  async save(share: IShareDocument): Promise<IShareDocument> {
+    return shareCollection.save(share);
+  },
+
+  async deleteById(id: string): Promise<boolean> {
+    return shareCollection.deleteById(id);
+  },
+
+  async deleteByResource(resourceType: ShareResourceType, resourceId: string): Promise<number> {
+    return shareCollection.deleteMany(
+      (s) => s.resourceType === resourceType && s.resourceId === resourceId
+    );
+  },
+
+  async deleteByResources(resourceType: ShareResourceType, resourceIds: string[]): Promise<number> {
+    const idSet = new Set(resourceIds);
+    return shareCollection.deleteMany(
+      (s) => s.resourceType === resourceType && idSet.has(s.resourceId)
+    );
+  },
+};

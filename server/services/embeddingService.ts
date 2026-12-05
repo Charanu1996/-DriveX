@@ -3,6 +3,22 @@ import crypto from 'crypto';
 const EMBEDDING_DIMENSION = 768;
 
 /**
+ * Resolve OpenAI API key from environment (supports OPENAI_API_KEY and legacy AI_API_KEY)
+ */
+function getOpenAIApiKey(): string | undefined {
+  const key = (process.env.OPENAI_API_KEY || process.env.AI_API_KEY || '').trim();
+  if (
+    !key ||
+    key === 'replace_with_real_key' ||
+    key === 'your_openai_api_key_here' ||
+    key === 'your_gemini_api_key_here'
+  ) {
+    return undefined;
+  }
+  return key;
+}
+
+/**
  * Generate a SHA-256 hash of document text for deduplication and re-indexing checks
  */
 export function calculateContentHash(content: string): string {
@@ -52,52 +68,80 @@ export function generateDeterministicEmbedding(text: string): number[] {
 }
 
 /**
- * Generate a single embedding vector for a piece of text
+ * Call OpenAI Embeddings API for one or more texts
  */
-export async function generateEmbedding(text: string): Promise<number[]> {
-  const apiKey = process.env.AI_API_KEY;
-  const modelName = process.env.AI_EMBEDDING_MODEL || 'text-embedding-004';
+async function requestOpenAIEmbeddings(inputs: string[]): Promise<number[][] | null> {
+  const apiKey = getOpenAIApiKey();
+  const modelName = process.env.AI_EMBEDDING_MODEL || 'text-embedding-3-small';
 
-  if (!apiKey || apiKey === 'replace_with_real_key') {
-    // Development / test deterministic embedding
-    return generateDeterministicEmbedding(text);
+  if (!apiKey || inputs.length === 0) {
+    return null;
   }
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:embedContent?key=${apiKey}`;
-    const response = await fetch(endpoint, {
+    const body: Record<string, any> = {
+      model: modelName,
+      input: inputs.length === 1 ? inputs[0] : inputs,
+    };
+    if (modelName.startsWith('text-embedding-3-')) {
+      body.dimensions = EMBEDDING_DIMENSION;
+    }
+
+    const response = await fetch('https://api.openai.com/v1/embeddings', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: `models/${modelName}`,
-        content: {
-          parts: [{ text }],
-        },
-      }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {
       const errBody = await response.text();
-      console.warn(`AI Provider embedding API failed (${response.status}), falling back to deterministic embedding:`, errBody);
-      return generateDeterministicEmbedding(text);
+      console.warn(
+        `OpenAI embedding API failed (${response.status}), falling back to deterministic embedding:`,
+        errBody
+      );
+      return null;
     }
 
     const data: any = await response.json();
-    if (data.embedding && Array.isArray(data.embedding.values)) {
-      return data.embedding.values;
+    if (!Array.isArray(data?.data) || data.data.length !== inputs.length) {
+      return null;
     }
 
-    return generateDeterministicEmbedding(text);
+    const sorted = [...data.data].sort((a: any, b: any) => (a.index ?? 0) - (b.index ?? 0));
+    const vectors = sorted.map((item: any) => item?.embedding);
+    if (vectors.every((v: any) => Array.isArray(v) && v.length > 0)) {
+      return vectors;
+    }
+
+    return null;
   } catch (err) {
-    console.warn('Embedding request failed, using deterministic fallback:', err);
-    return generateDeterministicEmbedding(text);
+    console.warn('OpenAI embedding request failed, using deterministic fallback:', err);
+    return null;
   }
+}
+
+/**
+ * Generate a single embedding vector for a piece of text
+ */
+export async function generateEmbedding(text: string): Promise<number[]> {
+  const result = await requestOpenAIEmbeddings([text]);
+  if (result && result[0]) {
+    return result[0];
+  }
+  return generateDeterministicEmbedding(text);
 }
 
 /**
  * Batch generate embeddings for multiple chunks
  */
 export async function generateEmbeddings(texts: string[]): Promise<number[][]> {
-  // Map in parallel
-  return Promise.all(texts.map((t) => generateEmbedding(t)));
+  if (texts.length === 0) return [];
+  const result = await requestOpenAIEmbeddings(texts);
+  if (result) {
+    return result;
+  }
+  return texts.map((t) => generateDeterministicEmbedding(t));
 }

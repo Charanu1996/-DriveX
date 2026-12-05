@@ -72,11 +72,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onOpenAIAssistant}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 border border-blue-200/80 text-blue-700 text-xs font-semibold shadow-2xs transition-all cursor-pointer group"
-            title="Ask DriveX AI Assistant"
-            aria-label="Open AI Document Assistant"
+            title="Ask Drive X AI"
+            aria-label="Open Drive X AI"
           >
             <Sparkles size={15} className="text-blue-600 group-hover:rotate-12 transition-transform" />
-            <span className="hidden sm:inline">Ask AI</span>
+            <span className="hidden sm:inline">Drive X AI</span>
           </button>
         )}
 

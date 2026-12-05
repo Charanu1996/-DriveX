@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
-import mongoose, { Types } from 'mongoose';
 import fs from 'fs';
+import { isValidId } from '../config/db.js';
 import { FileModel, IFileDocument } from '../models/File.js';
 import { Share } from '../models/Share.js';
 import { DocumentChunk } from '../models/DocumentChunk.js';
@@ -29,9 +29,9 @@ export const formatBytes = (bytes: number): string => {
  * Format file document for API responses
  */
 export const formatFileResponse = (f: IFileDocument) => ({
-  id: f._id.toString(),
+  id: f._id,
   name: f.name,
-  folderId: f.folder ? f.folder.toString() : null,
+  folderId: f.folder ?? null,
   mimeType: f.mimeType,
   size: f.size,
   formattedSize: formatBytes(f.size),
@@ -81,16 +81,11 @@ export const uploadFile = async (req: Request, res: Response): Promise<void> => 
       }
     }
 
-    const userObjectId = new Types.ObjectId(userId);
     const quotaGB = Number(process.env.STORAGE_QUOTA_GB) || DEFAULT_QUOTA_GB;
     const quotaBytes = quotaGB * 1024 * 1024 * 1024;
 
     // 1. Quota Check: Calculate existing storage usage + entire batch size
-    const aggregateResult = await FileModel.aggregate([
-      { $match: { owner: userObjectId } },
-      { $group: { _id: null, totalSize: { $sum: '$size' } } },
-    ]);
-    const currentUsageBytes = aggregateResult.length > 0 ? aggregateResult[0].totalSize : 0;
+    const currentUsageBytes = await FileModel.getTotalSizeByOwner(userId);
     const totalBatchSizeBytes = rawFiles.reduce((acc, f) => acc + f.size, 0);
 
     if (currentUsageBytes + totalBatchSizeBytes > quotaBytes) {
@@ -104,10 +99,10 @@ export const uploadFile = async (req: Request, res: Response): Promise<void> => 
     }
 
     // 2. Validate folder destination if provided
-    let folderId: Types.ObjectId | null = null;
+    let folderId: string | null = null;
     const rawFolderId = req.body.folderId;
     if (rawFolderId && rawFolderId !== 'null' && rawFolderId !== 'root') {
-      if (!mongoose.Types.ObjectId.isValid(rawFolderId)) {
+      if (!isValidId(rawFolderId)) {
         await cleanUpUploadedFiles(rawFiles);
         res.status(400).json({ message: 'Invalid folder ID' });
         return;
@@ -131,12 +126,12 @@ export const uploadFile = async (req: Request, res: Response): Promise<void> => 
       folderId = folderPerm.folder._id;
     }
 
-    // 3. Persist file metadata in MongoDB for all files in batch
+    // 3. Persist file metadata in local store for all files in batch
     const createdFiles: IFileDocument[] = [];
     for (const f of rawFiles) {
       const newFile = await FileModel.create({
         name: f.originalname,
-        owner: userObjectId,
+        owner: userId,
         folder: folderId,
         originalName: f.originalname,
         mimeType: f.mimetype || 'application/octet-stream',
@@ -178,34 +173,26 @@ export const getFiles = async (req: Request, res: Response): Promise<void> => {
     const { folderId } = req.query;
 
     if (folderId && folderId !== 'null' && folderId !== 'root') {
-      if (!mongoose.Types.ObjectId.isValid(folderId as string)) {
+      if (!isValidId(folderId)) {
         res.status(400).json({ message: 'Invalid folder ID' });
         return;
       }
 
       // Check effective folder permission (handles owner, shared folder, and ancestor inheritance)
-      const folderPerm = await getEffectiveFolderPermission(userId, folderId as string);
+      const folderPerm = await getEffectiveFolderPermission(userId, folderId);
       if (folderPerm.permission === 'none' || !folderPerm.folder) {
         res.status(404).json({ message: 'Folder not found or access denied' });
         return;
       }
 
       // Return all files within this accessible folder
-      const files = await FileModel.find({
-        folder: folderPerm.folder._id,
-      }).sort({ createdAt: -1 });
-
+      const files = await FileModel.findByFolder(folderPerm.folder._id);
       res.status(200).json({ files: files.map(formatFileResponse) });
       return;
     }
 
     // Root folder ("My Drive"): list files owned by this user at root level
-    const userObjectId = new Types.ObjectId(userId);
-    const files = await FileModel.find({
-      owner: userObjectId,
-      folder: null,
-    }).sort({ createdAt: -1 });
-
+    const files = await FileModel.findRootByOwner(userId);
     res.status(200).json({ files: files.map(formatFileResponse) });
   } catch (error) {
     console.error('Get files error:', error);
@@ -270,10 +257,10 @@ export const renameFile = async (req: Request, res: Response): Promise<void> => 
 
     const file = perm.file;
     file.name = name.trim();
-    await file.save();
+    const updated = await FileModel.save(file);
 
     res.status(200).json({
-      file: formatFileResponse(file),
+      file: formatFileResponse(updated),
     });
   } catch (error) {
     console.error('Rename file error:', error);
@@ -316,10 +303,10 @@ export const deleteFile = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    // 2. Delete database record, associated shares & document chunks
-    await FileModel.deleteOne({ _id: file._id });
-    await Share.deleteMany({ resourceType: 'file', resourceId: file._id });
-    await DocumentChunk.deleteMany({ file: file._id });
+    // 2. Delete store record, associated shares & document chunks
+    await FileModel.deleteById(file._id);
+    await Share.deleteByResource('file', file._id);
+    await DocumentChunk.deleteByFile(file._id);
 
     res.status(200).json({ message: 'File deleted successfully' });
   } catch (error) {
@@ -340,16 +327,9 @@ export const getStorageUsage = async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
     const quotaGB = Number(process.env.STORAGE_QUOTA_GB) || DEFAULT_QUOTA_GB;
     const totalBytes = quotaGB * 1024 * 1024 * 1024;
-
-    const aggregateResult = await FileModel.aggregate([
-      { $match: { owner: userObjectId } },
-      { $group: { _id: null, totalSize: { $sum: '$size' } } },
-    ]);
-
-    const usedBytes = aggregateResult.length > 0 ? aggregateResult[0].totalSize : 0;
+    const usedBytes = await FileModel.getTotalSizeByOwner(userId);
     const percentage = Math.min(100, Math.round((usedBytes / totalBytes) * 100));
 
     res.status(200).json({
@@ -377,7 +357,7 @@ export const toggleFileStar = async (req: Request, res: Response): Promise<void>
     const id = req.params.id as string;
     const { starred } = req.body;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidId(id)) {
       res.status(400).json({ message: 'Invalid file ID' });
       return;
     }
@@ -390,10 +370,10 @@ export const toggleFileStar = async (req: Request, res: Response): Promise<void>
 
     const file = perm.file;
     file.starred = typeof starred === 'boolean' ? starred : !file.starred;
-    await file.save();
+    const updated = await FileModel.save(file);
 
     res.status(200).json({
-      file: formatFileResponse(file),
+      file: formatFileResponse(updated),
     });
   } catch (error) {
     console.error('Toggle file star error:', error);
@@ -413,19 +393,13 @@ export const getStarredFiles = async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
     const accessibleFolderIds = await getAccessibleFolderIds(userId);
-    const fileShares = await Share.find({ sharedWith: userObjectId, resourceType: 'file' }).select('resourceId');
+    const fileShares = await Share.findByRecipientAndType(userId, 'file');
     const directFileIds = fileShares.map((s) => s.resourceId);
 
-    const files = await FileModel.find({
-      $or: [
-        { owner: userObjectId },
-        { _id: { $in: directFileIds } },
-        { folder: { $in: accessibleFolderIds } },
-      ],
+    const files = await FileModel.findAccessible(userId, directFileIds, accessibleFolderIds, {
       starred: true,
-    }).sort({ updatedAt: -1 });
+    });
 
     res.status(200).json({
       files: files.map(formatFileResponse),
@@ -448,20 +422,13 @@ export const getRecentFiles = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
     const accessibleFolderIds = await getAccessibleFolderIds(userId);
-    const fileShares = await Share.find({ sharedWith: userObjectId, resourceType: 'file' }).select('resourceId');
+    const fileShares = await Share.findByRecipientAndType(userId, 'file');
     const directFileIds = fileShares.map((s) => s.resourceId);
 
-    const files = await FileModel.find({
-      $or: [
-        { owner: userObjectId },
-        { _id: { $in: directFileIds } },
-        { folder: { $in: accessibleFolderIds } },
-      ],
-    })
-      .sort({ updatedAt: -1 })
-      .limit(20);
+    const files = await FileModel.findAccessible(userId, directFileIds, accessibleFolderIds, {
+      limit: 20,
+    });
 
     res.status(200).json({
       files: files.map(formatFileResponse),
@@ -481,7 +448,7 @@ export const previewFile = async (req: Request, res: Response): Promise<void> =>
     const userId = req.userId;
     const id = req.params.id as string;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidId(id)) {
       res.status(400).json({ message: 'Invalid file ID' });
       return;
     }
@@ -525,7 +492,7 @@ export const getTextPreview = async (req: Request, res: Response): Promise<void>
     const userId = req.userId;
     const id = req.params.id as string;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidId(id)) {
       res.status(400).json({ message: 'Invalid file ID' });
       return;
     }

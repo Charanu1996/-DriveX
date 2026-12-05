@@ -1,62 +1,78 @@
-import { Schema, model, Document, Model, Types } from 'mongoose';
+import { BaseRecord, JsonCollection } from '../config/db.js';
 
 export interface IFolder {
   name: string;
-  owner: Types.ObjectId;
-  parentFolder: Types.ObjectId | null;
+  owner: string;
+  parentFolder: string | null;
   starred: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export interface IFolderDocument extends IFolder, Document {
-  _id: Types.ObjectId;
-}
+export interface IFolderDocument extends IFolder, BaseRecord {}
 
-const FolderSchema = new Schema<IFolderDocument>(
-  {
-    name: {
-      type: String,
-      required: [true, 'Folder name is required'],
-      trim: true,
-      minlength: [1, 'Folder name cannot be empty'],
-      maxlength: [100, 'Folder name cannot exceed 100 characters'],
-    },
-    owner: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
-      required: [true, 'Owner is required'],
-      index: true,
-    },
-    parentFolder: {
-      type: Schema.Types.ObjectId,
-      ref: 'Folder',
-      default: null,
-      index: true,
-    },
-    starred: {
-      type: Boolean,
-      default: false,
-      index: true,
-    },
+const folderCollection = new JsonCollection<IFolderDocument>('folders.json');
+
+export const Folder = {
+  async create(data: {
+    name: string;
+    owner: string;
+    parentFolder?: string | null;
+    starred?: boolean;
+  }): Promise<IFolderDocument> {
+    return folderCollection.create({
+      name: data.name.trim(),
+      owner: data.owner,
+      parentFolder: data.parentFolder ?? null,
+      starred: data.starred ?? false,
+    });
   },
-  {
-    timestamps: true,
-    toJSON: {
-      transform(_doc, ret: Record<string, any>) {
-        ret.id = ret._id ? ret._id.toString() : undefined;
-        ret.owner = ret.owner ? ret.owner.toString() : undefined;
-        ret.parentFolder = ret.parentFolder ? ret.parentFolder.toString() : null;
-        ret.starred = ret.starred ?? false;
-        delete ret._id;
-        delete ret.__v;
-        return ret;
-      },
-    },
-  }
-);
 
-// Compound index for querying folders by owner and parent
-FolderSchema.index({ owner: 1, parentFolder: 1 });
+  async findById(id: string): Promise<IFolderDocument | null> {
+    return folderCollection.findById(id);
+  },
 
-export const Folder: Model<IFolderDocument> = model<IFolderDocument>('Folder', FolderSchema);
+  async findOneByIdAndOwner(id: string, owner: string): Promise<IFolderDocument | null> {
+    return folderCollection.findOne((f) => f._id === id && f.owner === owner);
+  },
+
+  async findByParent(parentFolderId: string): Promise<IFolderDocument[]> {
+    const folders = await folderCollection.findMany((f) => f.parentFolder === parentFolderId);
+    return folders.sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  async findRootByOwner(ownerId: string): Promise<IFolderDocument[]> {
+    const folders = await folderCollection.findMany(
+      (f) => f.owner === ownerId && f.parentFolder === null
+    );
+    return folders.sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  async findByOwner(ownerId: string): Promise<IFolderDocument[]> {
+    return folderCollection.findMany((f) => f.owner === ownerId);
+  },
+
+  async findByIds(ids: string[], options?: { starred?: boolean; nameRegex?: RegExp }): Promise<IFolderDocument[]> {
+    const idSet = new Set(ids);
+    const folders = await folderCollection.findMany((f) => {
+      if (!idSet.has(f._id)) return false;
+      if (options?.starred !== undefined && f.starred !== options.starred) return false;
+      if (options?.nameRegex && !options.nameRegex.test(f.name)) return false;
+      return true;
+    });
+    return folders.sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  async countByParent(parentFolderId: string): Promise<number> {
+    return folderCollection.count((f) => f.parentFolder === parentFolderId);
+  },
+
+  async save(folder: IFolderDocument): Promise<IFolderDocument> {
+    return folderCollection.save(folder);
+  },
+
+  async deleteManyByIds(ids: string[]): Promise<number> {
+    const idSet = new Set(ids);
+    return folderCollection.deleteMany((f) => idSet.has(f._id));
+  },
+};

@@ -173,10 +173,10 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                 type="button"
                 onClick={() => onAskAI(file)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 border border-blue-200/80 text-blue-700 text-xs font-semibold rounded-xl shadow-2xs hover:shadow-xs transition-all cursor-pointer group"
-                title="Ask AI questions about this document"
+                title="Ask Drive X AI about this document"
               >
                 <Sparkles size={14} className="text-blue-600 group-hover:rotate-12 transition-transform" />
-                <span className="hidden sm:inline">Ask AI</span>
+                <span className="hidden sm:inline">Drive X AI</span>
               </button>
             )}
 

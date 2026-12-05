@@ -1,6 +1,6 @@
 import { ShareDetailResponse, ShareItem, ShareRole, ShareResourceType } from '../types/share';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 class ApiError extends Error {
   status: number;

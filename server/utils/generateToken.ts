@@ -1,8 +1,39 @@
-import { Response } from 'express';
+import { CookieOptions, Response } from 'express';
 import jwt from 'jsonwebtoken';
 
 const COOKIE_NAME = 'token';
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+const getCookieOptions = (res: Response): CookieOptions => {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const req = res.req;
+  const origin = req?.headers?.origin;
+  const host = req?.get('host');
+  const forwardedProto = req?.headers?.['x-forwarded-proto'];
+  const isHttps =
+    Boolean(req?.secure) ||
+    forwardedProto === 'https' ||
+    (Array.isArray(forwardedProto) && forwardedProto.includes('https'));
+
+  let isCrossOrigin = false;
+  if (origin && host) {
+    try {
+      isCrossOrigin = new URL(origin).host !== host;
+    } catch {
+      isCrossOrigin = false;
+    }
+  }
+
+  // Cross-origin requests with credentials require SameSite=None and Secure
+  const useCrossSiteCookie = isProduction && isCrossOrigin && isHttps;
+
+  return {
+    httpOnly: true, // Prevents client-side JavaScript access (XSS mitigation)
+    secure: useCrossSiteCookie ? true : isProduction, // HTTPS only in production
+    sameSite: useCrossSiteCookie ? 'none' : 'lax',
+    path: '/',
+  };
+};
 
 export const signToken = (userId: string): string => {
   const secret = process.env.JWT_SECRET;
@@ -17,24 +48,12 @@ export const signToken = (userId: string): string => {
 };
 
 export const setAuthCookie = (res: Response, token: string): void => {
-  const isProduction = process.env.NODE_ENV === 'production';
-
   res.cookie(COOKIE_NAME, token, {
-    httpOnly: true, // Prevents client-side JavaScript access (XSS mitigation)
-    secure: isProduction, // HTTPS only in production
-    sameSite: 'lax', // CSRF mitigation for normal cross-site top-level navigations
+    ...getCookieOptions(res),
     maxAge: SEVEN_DAYS_MS,
-    path: '/',
   });
 };
 
 export const clearAuthCookie = (res: Response): void => {
-  const isProduction = process.env.NODE_ENV === 'production';
-
-  res.clearCookie(COOKIE_NAME, {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: 'lax',
-    path: '/',
-  });
+  res.clearCookie(COOKIE_NAME, getCookieOptions(res));
 };

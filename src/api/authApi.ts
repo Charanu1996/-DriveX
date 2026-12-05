@@ -2,7 +2,7 @@ import { AuthResponse, LoginCredentials, RegisterCredentials } from '../types/au
 
 // In development with Vite proxy, VITE_API_URL can be empty (defaults to origin).
 // In production or cross-origin scenarios, it can be set to the backend URL.
-const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 class ApiError extends Error {
   status: number;

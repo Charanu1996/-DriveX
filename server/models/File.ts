@@ -1,9 +1,9 @@
-import { Schema, model, Document, Model, Types } from 'mongoose';
+import { BaseRecord, JsonCollection } from '../config/db.js';
 
 export interface IFile {
   name: string;
-  owner: Types.ObjectId;
-  folder: Types.ObjectId | null;
+  owner: string;
+  folder: string | null;
   originalName: string;
   mimeType: string;
   size: number; // in bytes
@@ -18,93 +18,116 @@ export interface IFile {
   updatedAt: Date;
 }
 
-export interface IFileDocument extends IFile, Document {
-  _id: Types.ObjectId;
+export interface IFileDocument extends IFile, BaseRecord {}
+
+const fileCollection = new JsonCollection<IFileDocument>('files.json', ['aiIndexedAt']);
+
+function sortByNewestCreated(files: IFileDocument[]): IFileDocument[] {
+  return files.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
-const FileSchema = new Schema<IFileDocument>(
-  {
-    name: {
-      type: String,
-      required: [true, 'File name is required'],
-      trim: true,
-      maxlength: [255, 'File name cannot exceed 255 characters'],
-    },
-    owner: {
-      type: Schema.Types.ObjectId,
-      ref: 'User',
-      required: [true, 'Owner is required'],
-      index: true,
-    },
-    folder: {
-      type: Schema.Types.ObjectId,
-      ref: 'Folder',
-      default: null,
-      index: true,
-    },
-    originalName: {
-      type: String,
-      required: [true, 'Original name is required'],
-      trim: true,
-    },
-    mimeType: {
-      type: String,
-      required: [true, 'MIME type is required'],
-      default: 'application/octet-stream',
-    },
-    size: {
-      type: Number,
-      required: [true, 'File size is required'],
-      min: [0, 'File size cannot be negative'],
-    },
-    storagePath: {
-      type: String,
-      required: [true, 'Storage path is required'],
-    },
-    starred: {
-      type: Boolean,
-      default: false,
-      index: true,
-    },
-    aiStatus: {
-      type: String,
-      enum: ['not_supported', 'pending', 'indexed', 'failed'],
-      default: 'pending',
-      index: true,
-    },
-    aiIndexedAt: {
-      type: Date,
-    },
-    aiError: {
-      type: String,
-    },
-    contentHash: {
-      type: String,
-    },
-    chunkCount: {
-      type: Number,
-      default: 0,
-    },
+function sortByNewestUpdated(files: IFileDocument[]): IFileDocument[] {
+  return files.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+}
+
+export const FileModel = {
+  async create(data: {
+    name: string;
+    owner: string;
+    folder?: string | null;
+    originalName: string;
+    mimeType?: string;
+    size: number;
+    storagePath: string;
+    starred?: boolean;
+  }): Promise<IFileDocument> {
+    return fileCollection.create({
+      name: data.name.trim(),
+      owner: data.owner,
+      folder: data.folder ?? null,
+      originalName: data.originalName.trim(),
+      mimeType: data.mimeType || 'application/octet-stream',
+      size: data.size,
+      storagePath: data.storagePath,
+      starred: data.starred ?? false,
+      aiStatus: 'pending',
+      chunkCount: 0,
+    });
   },
-  {
-    timestamps: true,
-    toJSON: {
-      transform(_doc, ret: Record<string, any>) {
-        ret.id = ret._id ? ret._id.toString() : undefined;
-        ret.owner = ret.owner ? ret.owner.toString() : undefined;
-        ret.folder = ret.folder ? ret.folder.toString() : null;
-        ret.starred = ret.starred ?? false;
-        delete ret._id;
-        delete ret.__v;
-        // Never expose the physical server filesystem path in JSON responses
-        delete ret.storagePath;
-        return ret;
-      },
-    },
-  }
-);
 
-// Compound index for querying files by owner and folder
-FileSchema.index({ owner: 1, folder: 1 });
+  async findById(id: string): Promise<IFileDocument | null> {
+    return fileCollection.findById(id);
+  },
 
-export const FileModel: Model<IFileDocument> = model<IFileDocument>('File', FileSchema);
+  async findOneByIdAndOwner(id: string, owner: string): Promise<IFileDocument | null> {
+    return fileCollection.findOne((f) => f._id === id && f.owner === owner);
+  },
+
+  async findByFolder(folderId: string): Promise<IFileDocument[]> {
+    const files = await fileCollection.findMany((f) => f.folder === folderId);
+    return sortByNewestCreated(files);
+  },
+
+  async findRootByOwner(ownerId: string): Promise<IFileDocument[]> {
+    const files = await fileCollection.findMany((f) => f.owner === ownerId && f.folder === null);
+    return sortByNewestCreated(files);
+  },
+
+  async findByFolderIds(folderIds: string[]): Promise<IFileDocument[]> {
+    const folderSet = new Set(folderIds);
+    return fileCollection.findMany((f) => f.folder !== null && folderSet.has(f.folder));
+  },
+
+  async findByIds(ids: string[]): Promise<IFileDocument[]> {
+    const idSet = new Set(ids);
+    return fileCollection.findMany((f) => idSet.has(f._id));
+  },
+
+  async findAccessible(
+    ownerId: string,
+    directFileIds: string[],
+    accessibleFolderIds: string[],
+    options?: { starred?: boolean; nameRegex?: RegExp; limit?: number }
+  ): Promise<IFileDocument[]> {
+    const directSet = new Set(directFileIds);
+    const folderSet = new Set(accessibleFolderIds);
+
+    const files = await fileCollection.findMany((f) => {
+      const hasAccess =
+        f.owner === ownerId ||
+        directSet.has(f._id) ||
+        (f.folder !== null && folderSet.has(f.folder));
+      if (!hasAccess) return false;
+      if (options?.starred !== undefined && f.starred !== options.starred) return false;
+      if (options?.nameRegex && !options.nameRegex.test(f.name) && !options.nameRegex.test(f.originalName)) {
+        return false;
+      }
+      return true;
+    });
+
+    const sorted = sortByNewestUpdated(files);
+    return options?.limit ? sorted.slice(0, options.limit) : sorted;
+  },
+
+  async countByFolder(folderId: string): Promise<number> {
+    return fileCollection.count((f) => f.folder === folderId);
+  },
+
+  async getTotalSizeByOwner(ownerId: string): Promise<number> {
+    const files = await fileCollection.findMany((f) => f.owner === ownerId);
+    return files.reduce((sum, f) => sum + (f.size || 0), 0);
+  },
+
+  async save(file: IFileDocument): Promise<IFileDocument> {
+    return fileCollection.save(file);
+  },
+
+  async deleteById(id: string): Promise<boolean> {
+    return fileCollection.deleteById(id);
+  },
+
+  async deleteManyByIds(ids: string[]): Promise<number> {
+    const idSet = new Set(ids);
+    return fileCollection.deleteMany((f) => idSet.has(f._id));
+  },
+};

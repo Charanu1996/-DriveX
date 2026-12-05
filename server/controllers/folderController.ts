@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
-import mongoose, { Types } from 'mongoose';
 import fs from 'fs';
+import { isValidId } from '../config/db.js';
 import { Folder, IFolderDocument } from '../models/Folder.js';
 import { FileModel } from '../models/File.js';
 import { Share } from '../models/Share.js';
@@ -14,9 +14,9 @@ import {
  * Format folder document for API responses
  */
 export const formatFolderResponse = (f: IFolderDocument, itemCount: number = 0) => ({
-  id: f._id.toString(),
+  id: f._id,
   name: f.name,
-  parentFolderId: f.parentFolder ? f.parentFolder.toString() : null,
+  parentFolderId: f.parentFolder ?? null,
   itemCount,
   starred: f.starred ?? false,
   isStarred: f.starred ?? false,
@@ -45,9 +45,9 @@ export const createFolder = async (req: Request, res: Response): Promise<void> =
 
     const trimmedName = name.trim();
 
-    let parentId: Types.ObjectId | null = null;
+    let parentId: string | null = null;
     if (parentFolderId && parentFolderId !== 'null' && parentFolderId !== 'root') {
-      if (!mongoose.Types.ObjectId.isValid(parentFolderId)) {
+      if (!isValidId(parentFolderId)) {
         res.status(400).json({ message: 'Invalid parent folder ID' });
         return;
       }
@@ -70,7 +70,7 @@ export const createFolder = async (req: Request, res: Response): Promise<void> =
 
     const newFolder = await Folder.create({
       name: trimmedName,
-      owner: new Types.ObjectId(userId),
+      owner: userId,
       parentFolder: parentId,
     });
 
@@ -98,27 +98,25 @@ export const getFolders = async (req: Request, res: Response): Promise<void> => 
     const { parentFolderId } = req.query;
 
     if (parentFolderId && parentFolderId !== 'null' && parentFolderId !== 'root') {
-      if (!mongoose.Types.ObjectId.isValid(parentFolderId as string)) {
+      if (!isValidId(parentFolderId)) {
         res.status(400).json({ message: 'Invalid parent folder ID' });
         return;
       }
 
       // Verify access to parent folder
-      const parentPerm = await getEffectiveFolderPermission(userId, parentFolderId as string);
+      const parentPerm = await getEffectiveFolderPermission(userId, parentFolderId);
       if (parentPerm.permission === 'none' || !parentPerm.folder) {
         res.status(404).json({ message: 'Folder not found or access denied' });
         return;
       }
 
       // Return subfolders inside this accessible folder
-      const folders = await Folder.find({
-        parentFolder: parentPerm.folder._id,
-      }).sort({ name: 1 });
+      const folders = await Folder.findByParent(parentPerm.folder._id);
 
       const foldersWithCounts = await Promise.all(
         folders.map(async (f) => {
-          const subfolderCount = await Folder.countDocuments({ parentFolder: f._id });
-          const fileCount = await FileModel.countDocuments({ folder: f._id });
+          const subfolderCount = await Folder.countByParent(f._id);
+          const fileCount = await FileModel.countByFolder(f._id);
           return formatFolderResponse(f, subfolderCount + fileCount);
         })
       );
@@ -128,16 +126,12 @@ export const getFolders = async (req: Request, res: Response): Promise<void> => 
     }
 
     // Root folder ("My Drive"): list folders owned by this user at root level
-    const userObjectId = new Types.ObjectId(userId);
-    const folders = await Folder.find({
-      owner: userObjectId,
-      parentFolder: null,
-    }).sort({ name: 1 });
+    const folders = await Folder.findRootByOwner(userId);
 
     const foldersWithCounts = await Promise.all(
       folders.map(async (f) => {
-        const subfolderCount = await Folder.countDocuments({ parentFolder: f._id });
-        const fileCount = await FileModel.countDocuments({ folder: f._id });
+        const subfolderCount = await Folder.countByParent(f._id);
+        const fileCount = await FileModel.countByFolder(f._id);
         return formatFolderResponse(f, subfolderCount + fileCount);
       })
     );
@@ -158,7 +152,7 @@ export const getFolderBreadcrumbs = async (req: Request, res: Response): Promise
     const userId = req.userId;
     const id = req.params.id as string;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidId(id)) {
       res.status(400).json({ message: 'Invalid folder ID' });
       return;
     }
@@ -171,16 +165,18 @@ export const getFolderBreadcrumbs = async (req: Request, res: Response): Promise
     }
 
     const breadcrumbs: { id: string; name: string }[] = [];
-    let currentId: Types.ObjectId | null = new Types.ObjectId(id);
+    let currentId: string | null = id;
+    const visited = new Set<string>();
 
-    while (currentId) {
-      const currentFolder: IFolderDocument | null = await Folder.findById(currentId);
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const currentFolder = await Folder.findById(currentId);
       if (!currentFolder) break;
 
       const perm = await getEffectiveFolderPermission(userId!, currentFolder._id);
       if (perm.permission === 'none') break;
 
-      breadcrumbs.unshift({ id: currentFolder._id.toString(), name: currentFolder.name });
+      breadcrumbs.unshift({ id: currentFolder._id, name: currentFolder.name });
       currentId = currentFolder.parentFolder;
     }
 
@@ -201,7 +197,7 @@ export const renameFolder = async (req: Request, res: Response): Promise<void> =
     const id = req.params.id as string;
     const { name } = req.body;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidId(id)) {
       res.status(400).json({ message: 'Invalid folder ID' });
       return;
     }
@@ -224,13 +220,13 @@ export const renameFolder = async (req: Request, res: Response): Promise<void> =
 
     const folder = perm.folder;
     folder.name = name.trim();
-    await folder.save();
+    const updated = await Folder.save(folder);
 
-    const subfolderCount = await Folder.countDocuments({ parentFolder: folder._id });
-    const fileCount = await FileModel.countDocuments({ folder: folder._id });
+    const subfolderCount = await Folder.countByParent(updated._id);
+    const fileCount = await FileModel.countByFolder(updated._id);
 
     res.status(200).json({
-      folder: formatFolderResponse(folder, subfolderCount + fileCount),
+      folder: formatFolderResponse(updated, subfolderCount + fileCount),
     });
   } catch (error) {
     console.error('Rename folder error:', error);
@@ -248,7 +244,7 @@ export const toggleFolderStar = async (req: Request, res: Response): Promise<voi
     const id = req.params.id as string;
     const { starred } = req.body;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidId(id)) {
       res.status(400).json({ message: 'Invalid folder ID' });
       return;
     }
@@ -261,13 +257,13 @@ export const toggleFolderStar = async (req: Request, res: Response): Promise<voi
 
     const folder = perm.folder;
     folder.starred = typeof starred === 'boolean' ? starred : !folder.starred;
-    await folder.save();
+    const updated = await Folder.save(folder);
 
-    const subfolderCount = await Folder.countDocuments({ parentFolder: folder._id });
-    const fileCount = await FileModel.countDocuments({ folder: folder._id });
+    const subfolderCount = await Folder.countByParent(updated._id);
+    const fileCount = await FileModel.countByFolder(updated._id);
 
     res.status(200).json({
-      folder: formatFolderResponse(folder, subfolderCount + fileCount),
+      folder: formatFolderResponse(updated, subfolderCount + fileCount),
     });
   } catch (error) {
     console.error('Toggle folder star error:', error);
@@ -288,16 +284,12 @@ export const getStarredFolders = async (req: Request, res: Response): Promise<vo
     }
 
     const accessibleFolderIds = await getAccessibleFolderIds(userId);
-
-    const folders = await Folder.find({
-      _id: { $in: accessibleFolderIds },
-      starred: true,
-    }).sort({ name: 1 });
+    const folders = await Folder.findByIds(accessibleFolderIds, { starred: true });
 
     const foldersWithCounts = await Promise.all(
       folders.map(async (f) => {
-        const subfolderCount = await Folder.countDocuments({ parentFolder: f._id });
-        const fileCount = await FileModel.countDocuments({ folder: f._id });
+        const subfolderCount = await Folder.countByParent(f._id);
+        const fileCount = await FileModel.countByFolder(f._id);
         return formatFolderResponse(f, subfolderCount + fileCount);
       })
     );
@@ -313,19 +305,18 @@ export const getStarredFolders = async (req: Request, res: Response): Promise<vo
  * Safe Recursive Delete Folder
  * DELETE /api/folders/:id
  * Only the resource owner can delete the folder (403 for non-owners)
- * Never reports success if filesystem or DB deletion fails
+ * Never reports success if filesystem or store deletion fails
  */
 export const deleteFolder = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.userId;
     const id = req.params.id as string;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!isValidId(id)) {
       res.status(400).json({ message: 'Invalid folder ID' });
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
     const targetFolder = await Folder.findById(id);
     if (!targetFolder) {
       res.status(404).json({ message: 'Folder not found or access denied' });
@@ -333,28 +324,30 @@ export const deleteFolder = async (req: Request, res: Response): Promise<void> =
     }
 
     // Only owner can delete
-    if (targetFolder.owner.toString() !== userObjectId.toString()) {
+    if (targetFolder.owner !== userId) {
       res.status(403).json({ message: 'Only the resource owner can delete this folder' });
       return;
     }
 
     // 1. Gather all descendant folder IDs using breadth-first traversal
-    const allFolderIds: Types.ObjectId[] = [targetFolder._id];
-    const queue: Types.ObjectId[] = [targetFolder._id];
+    const allFolderIds: string[] = [targetFolder._id];
+    const visited = new Set<string>([targetFolder._id]);
+    const queue: string[] = [targetFolder._id];
 
     while (queue.length > 0) {
       const current = queue.shift()!;
-      const children = await Folder.find({ parentFolder: current }).select('_id');
+      const children = await Folder.findByParent(current);
       for (const child of children) {
-        allFolderIds.push(child._id);
-        queue.push(child._id);
+        if (!visited.has(child._id)) {
+          visited.add(child._id);
+          allFolderIds.push(child._id);
+          queue.push(child._id);
+        }
       }
     }
 
     // 2. Find all files contained in these folders
-    const filesToDelete = await FileModel.find({
-      folder: { $in: allFolderIds },
-    });
+    const filesToDelete = await FileModel.findByFolderIds(allFolderIds);
 
     // 3. Delete physical files from disk safely
     const unlinkErrors: Error[] = [];
@@ -377,27 +370,15 @@ export const deleteFolder = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    // 4. Delete file documents, document chunks, and file shares from database
+    // 4. Delete file records, document chunks, and file shares from store
     const fileIdsToDelete = filesToDelete.map((f) => f._id);
-    await FileModel.deleteMany({
-      _id: { $in: fileIdsToDelete },
-    });
-    await DocumentChunk.deleteMany({
-      file: { $in: fileIdsToDelete },
-    });
-    await Share.deleteMany({
-      resourceType: 'file',
-      resourceId: { $in: fileIdsToDelete },
-    });
+    await FileModel.deleteManyByIds(fileIdsToDelete);
+    await DocumentChunk.deleteByFiles(fileIdsToDelete);
+    await Share.deleteByResources('file', fileIdsToDelete);
 
-    // 5. Delete folder documents and folder shares from database
-    await Folder.deleteMany({
-      _id: { $in: allFolderIds },
-    });
-    await Share.deleteMany({
-      resourceType: 'folder',
-      resourceId: { $in: allFolderIds },
-    });
+    // 5. Delete folder records and folder shares from store
+    await Folder.deleteManyByIds(allFolderIds);
+    await Share.deleteByResources('folder', allFolderIds);
 
     res.status(200).json({
       message: 'Folder and all contents deleted successfully',

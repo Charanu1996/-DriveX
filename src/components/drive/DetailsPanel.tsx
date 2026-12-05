@@ -193,10 +193,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               type="button"
               onClick={() => onAskAI(file)}
               className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 border border-blue-200/80 text-blue-700 font-semibold text-xs rounded-xl transition-colors cursor-pointer group"
-              title="Ask AI questions about this document"
+              title="Ask Drive X AI about this document"
             >
               <Sparkles size={14} className="text-blue-600 group-hover:rotate-12 transition-transform" />
-              <span>Ask AI</span>
+              <span>Drive X AI</span>
             </button>
           )}
 

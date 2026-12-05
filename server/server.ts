@@ -3,8 +3,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
-import mongoose from 'mongoose';
-import { connectDB } from './config/db.js';
+import { closeDB, connectDB, isDBReady } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import folderRoutes from './routes/folderRoutes.js';
 import fileRoutes from './routes/fileRoutes.js';
@@ -25,7 +24,7 @@ if (process.env.VERCEL && !process.env.CLIENT_URL && process.env.VERCEL_URL) {
 // 2. Validate startup environment configuration
 function validateEnvironment(): void {
   const isProduction = process.env.NODE_ENV === 'production';
-  const required = ['MONGODB_URI', 'JWT_SECRET', 'CLIENT_URL'];
+  const required = ['JWT_SECRET', 'CLIENT_URL'];
   const missing = required.filter((v) => !process.env[v]);
 
   if (missing.length > 0) {
@@ -46,12 +45,16 @@ function validateEnvironment(): void {
 validateEnvironment();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const ALLOWED_ORIGINS = CLIENT_URL.split(',')
+  .map((url) => url.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
-// 3. Connect to MongoDB
+// 3. Initialize local JSON data store
 connectDB().catch((err) => {
-  console.error('Initial MongoDB connection warning:', err.message || err);
+  console.error('Initial data store warning:', err.message || err);
 });
 
 // 4. Security Headers (Helmet)
@@ -90,7 +93,8 @@ app.use(
     origin: (origin, callback) => {
       // Allow requests with no origin (e.g. curl, server-to-server, same-origin)
       if (!origin) return callback(null, true);
-      if (origin === CLIENT_URL) return callback(null, true);
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (ALLOWED_ORIGINS.includes(normalizedOrigin)) return callback(null, true);
       // Allow localhost for local development and testing
       if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
         return callback(null, true);
@@ -107,16 +111,16 @@ app.use(
   })
 );
 
-// 7.5 Database connectivity guard for all /api requests
+// 7.5 Local data store readiness guard for all /api requests
 app.use(async (req: Request, res: Response, next: NextFunction) => {
   if (req.path.startsWith('/api') && req.path !== '/api/health') {
-    if (mongoose.connection.readyState !== 1) {
+    if (!isDBReady()) {
       try {
         await connectDB();
       } catch (err: any) {
-        console.error(`❌ [Database Error] Could not connect to database for ${req.method} ${req.path}:`, err.message || err);
+        console.error(`❌ [Storage Error] Could not initialize local data store for ${req.method} ${req.path}:`, err.message || err);
         res.status(503).json({
-          message: 'Database service is temporarily unavailable. Please verify MongoDB is running and reachable.',
+          message: 'Data storage service is temporarily unavailable.',
         });
         return;
       }
@@ -126,15 +130,19 @@ app.use(async (req: Request, res: Response, next: NextFunction) => {
 });
 
 // 8. Health Check Endpoint
-app.get('/api/health', (_req: Request, res: Response) => {
-  const isDbConnected = mongoose.connection.readyState === 1;
-  const status = isDbConnected ? 'healthy' : 'degraded';
-  const statusCode = isDbConnected ? 200 : 503;
+app.get('/api/health', async (_req: Request, res: Response) => {
+  if (!isDBReady()) {
+    await connectDB().catch(() => {});
+  }
+  const ready = isDBReady();
+  const status = ready ? 'healthy' : 'degraded';
+  const statusCode = ready ? 200 : 503;
 
   res.status(statusCode).json({
     status,
     service: 'DriveX API',
-    database: isDbConnected ? 'connected' : 'disconnected',
+    database: ready ? 'connected' : 'disconnected',
+    storage: 'local-json',
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime()),
     version: '1.0.0',
@@ -176,11 +184,11 @@ if (!process.env.VERCEL) {
     server.close(async () => {
       console.log('HTTP server closed.');
       try {
-        await mongoose.connection.close(false);
-        console.log('MongoDB connection closed.');
+        await closeDB();
+        console.log('Local JSON data store flushed and closed.');
         process.exit(0);
       } catch (err) {
-        console.error('Error during database disconnection:', err);
+        console.error('Error during data store shutdown:', err);
         process.exit(1);
       }
     });

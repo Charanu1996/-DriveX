@@ -1,4 +1,4 @@
-import { Schema, model, Document, Model, Types } from 'mongoose';
+import { BaseRecord, JsonCollection } from '../config/db.js';
 
 export interface IUser {
   name: string;
@@ -8,48 +8,33 @@ export interface IUser {
   updatedAt: Date;
 }
 
-export interface IUserDocument extends IUser, Document {
-  _id: Types.ObjectId;
-}
+export interface IUserDocument extends IUser, BaseRecord {}
 
-const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const userCollection = new JsonCollection<IUserDocument>('users.json');
 
-const UserSchema = new Schema<IUserDocument>(
-  {
-    name: {
-      type: String,
-      required: [true, 'Please provide a name'],
-      trim: true,
-      minlength: [2, 'Name must be at least 2 characters'],
-      maxlength: [60, 'Name cannot exceed 60 characters'],
-    },
-    email: {
-      type: String,
-      required: [true, 'Please provide an email'],
-      unique: true,
-      lowercase: true,
-      trim: true,
-      match: [emailRegex, 'Please provide a valid email address'],
-      index: true,
-    },
-    passwordHash: {
-      type: String,
-      required: [true, 'Password hash is required'],
-      select: false, // Hidden by default from queries
-    },
+export const User = {
+  async findOneByEmail(email: string): Promise<IUserDocument | null> {
+    const normalized = email.trim().toLowerCase();
+    return userCollection.findOne((u) => u.email === normalized);
   },
-  {
-    timestamps: true,
-    toJSON: {
-      transform(_doc, ret: Record<string, any>) {
-        ret.id = ret._id ? ret._id.toString() : undefined;
-        delete ret._id;
-        delete ret.__v;
-        delete ret.passwordHash;
-        return ret;
-      },
-    },
-  }
-);
 
-export const User: Model<IUserDocument> = model<IUserDocument>('User', UserSchema);
+  async findById(id: string): Promise<IUserDocument | null> {
+    return userCollection.findById(id);
+  },
+
+  async create(data: { name: string; email: string; passwordHash: string }): Promise<IUserDocument> {
+    const normalizedEmail = data.email.trim().toLowerCase();
+    const existing = await this.findOneByEmail(normalizedEmail);
+    if (existing) {
+      const err: any = new Error('An account with this email already exists');
+      err.code = 11000;
+      throw err;
+    }
+
+    return userCollection.create({
+      name: data.name.trim(),
+      email: normalizedEmail,
+      passwordHash: data.passwordHash,
+    });
+  },
+};

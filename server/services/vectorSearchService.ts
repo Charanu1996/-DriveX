@@ -1,5 +1,5 @@
-import { Types } from 'mongoose';
 import { DocumentChunk } from '../models/DocumentChunk.js';
+import { FileModel } from '../models/File.js';
 
 export interface ScoredChunk {
   chunkId: string;
@@ -41,12 +41,12 @@ export function cosineSimilarity(vecA: number[], vecB: number[]): number {
  * Search for similar chunks strictly within the user's authorized files
  *
  * CRITICAL SECURITY GUARANTEE:
- * Chunks are strictly filtered at the database level by { file: { $in: authorizedFileIds } }.
- * Vector search CANNOT access, inspect, or leak chunks belonging to unauthorized files!
+ * Chunks are strictly filtered by authorizedFileIds before scoring.
+ * Vector search CANNOT access, inspect, or leak chunks belonging to unauthorized files.
  */
 export async function searchSimilarChunks(
   queryVector: number[],
-  authorizedFileIds: Types.ObjectId[],
+  authorizedFileIds: string[],
   topK: number = 5,
   minSimilarity: number = 0.15
 ): Promise<ScoredChunk[]> {
@@ -55,13 +55,13 @@ export async function searchSimilarChunks(
   }
 
   // Strictly query chunks belonging only to authorized files
-  const chunks = await DocumentChunk.find({
-    file: { $in: authorizedFileIds },
-  }).populate<{ file: { _id: Types.ObjectId; name: string } }>('file', 'name');
-
+  const chunks = await DocumentChunk.findByFileIds(authorizedFileIds);
   if (chunks.length === 0) {
     return [];
   }
+
+  const files = await FileModel.findByIds(authorizedFileIds);
+  const fileNameMap = new Map<string, string>(files.map((f) => [f._id, f.name]));
 
   const scored: ScoredChunk[] = [];
 
@@ -71,11 +71,10 @@ export async function searchSimilarChunks(
     const similarity = cosineSimilarity(queryVector, chunk.embedding);
 
     if (similarity >= minSimilarity) {
-      const populatedFile = chunk.file as any;
       scored.push({
-        chunkId: chunk._id.toString(),
-        fileId: populatedFile?._id ? populatedFile._id.toString() : chunk.file.toString(),
-        fileName: populatedFile?.name || 'Document',
+        chunkId: chunk._id,
+        fileId: chunk.file,
+        fileName: fileNameMap.get(chunk.file) || 'Document',
         chunkIndex: chunk.chunkIndex,
         text: chunk.text,
         similarity,

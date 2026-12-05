@@ -17,9 +17,11 @@ dist-ssr
 .env.*
 !.env.example
 
-# User Uploads Storage
+# User Uploads & Local Data Store
 server/storage/uploads/*
 !server/storage/uploads/.gitkeep
+server/storage/data/*
+!server/storage/data/.gitkeep
 
 
 # Editor directories and files

@@ -82,8 +82,8 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
           id: 'welcome',
           sender: 'assistant',
           text: targetFile
-            ? `Hello! I'm ready to answer questions specifically about "${targetFile.name}". Ask me anything about its contents!`
-            : "Hello! I'm your DriveX Document Assistant. Ask me questions about any of your authorized documents, and I'll find the answers with verified citations.",
+            ? `Hello! I'm Drive X AI, ready to answer questions specifically about "${targetFile.name}". Ask me anything about its contents!`
+            : "Hello! I'm Drive X AI. Ask me questions about any of your authorized documents, and I'll find the answers with verified citations.",
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -188,7 +188,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
             </div>
             <div>
               <h2 id="ai-assistant-title" className="text-sm font-bold flex items-center gap-1.5 leading-tight">
-                DriveX AI Assistant
+                Drive X AI
                 <Sparkles size={13} className="text-amber-300 animate-pulse" />
                 <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.2 bg-white/20 rounded-md">
                   RAG
@@ -212,7 +212,7 @@ export const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-1.5 text-white/70 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
-              aria-label="Close AI Assistant"
+              aria-label="Close Drive X AI"
             >
               <X size={18} />
             </button>

@@ -1,5 +1,4 @@
 import { Request, Response } from 'express';
-import { Types } from 'mongoose';
 import { Folder } from '../models/Folder.js';
 import { FileModel } from '../models/File.js';
 import { Share } from '../models/Share.js';
@@ -39,43 +38,28 @@ export const searchDrive = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
     const regex = new RegExp(escapeRegex(query), 'i');
 
     const accessibleFolderIds = await getAccessibleFolderIds(userId);
-    const fileShares = await Share.find({ sharedWith: userObjectId, resourceType: 'file' }).select('resourceId');
+    const fileShares = await Share.findByRecipientAndType(userId, 'file');
     const directFileIds = fileShares.map((s) => s.resourceId);
 
     // Search folders accessible to this user
-    const folders = await Folder.find({
-      _id: { $in: accessibleFolderIds },
-      name: regex,
-    }).sort({ name: 1 });
+    const folders = await Folder.findByIds(accessibleFolderIds, { nameRegex: regex });
 
     // Calculate item counts for matching folders
     const formattedFolders = await Promise.all(
       folders.map(async (f) => {
-        const subfolderCount = await Folder.countDocuments({ parentFolder: f._id });
-        const fileCount = await FileModel.countDocuments({ folder: f._id });
+        const subfolderCount = await Folder.countByParent(f._id);
+        const fileCount = await FileModel.countByFolder(f._id);
         return formatFolderResponse(f, subfolderCount + fileCount);
       })
     );
 
     // Search files accessible to this user
-    const files = await FileModel.find({
-      $and: [
-        {
-          $or: [
-            { owner: userObjectId },
-            { _id: { $in: directFileIds } },
-            { folder: { $in: accessibleFolderIds } },
-          ],
-        },
-        {
-          $or: [{ name: regex }, { originalName: regex }],
-        },
-      ],
-    }).sort({ updatedAt: -1 });
+    const files = await FileModel.findAccessible(userId, directFileIds, accessibleFolderIds, {
+      nameRegex: regex,
+    });
 
     const formattedFiles = files.map(formatFileResponse);
 

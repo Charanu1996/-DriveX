@@ -269,7 +269,7 @@ export function App() {
     await fileApi.downloadFile(file.id, file.name);
   };
 
-  // Star toggle handlers (persists in MongoDB)
+  // Star toggle handlers (persists in backend store)
   const handleToggleStarFolder = async (folderId: string) => {
     try {
       const updated = await folderApi.toggleStar(folderId);

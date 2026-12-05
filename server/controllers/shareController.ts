@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import mongoose, { Types } from 'mongoose';
+import { isValidId } from '../config/db.js';
 import { Share, ShareRole } from '../models/Share.js';
 import { User } from '../models/User.js';
 import { FileModel } from '../models/File.js';
@@ -28,7 +28,7 @@ export const createShare = async (req: Request, res: Response): Promise<void> =>
     }
 
     // Validate resourceId
-    if (!resourceId || !mongoose.Types.ObjectId.isValid(resourceId)) {
+    if (!isValidId(resourceId)) {
       res.status(400).json({ message: 'Invalid resource ID' });
       return;
     }
@@ -48,13 +48,13 @@ export const createShare = async (req: Request, res: Response): Promise<void> =>
     const trimmedEmail = email.toLowerCase().trim();
 
     // Look up target user by email
-    const targetUser = await User.findOne({ email: trimmedEmail });
+    const targetUser = await User.findOneByEmail(trimmedEmail);
     if (!targetUser) {
       res.status(404).json({ message: 'No registered DriveX user found with this email' });
       return;
     }
 
-    const targetUserId = targetUser._id.toString();
+    const targetUserId = targetUser._id;
 
     // Rule: Cannot share with yourself
     if (targetUserId === userId) {
@@ -62,19 +62,15 @@ export const createShare = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
-    const targetObjectId = targetUser._id;
-    const resourceObjectId = new Types.ObjectId(resourceId);
-
     // Rule: Requester MUST be the resource owner
     if (resourceType === 'file') {
-      const file = await FileModel.findOne({ _id: resourceObjectId, owner: userObjectId });
+      const file = await FileModel.findOneByIdAndOwner(resourceId, userId);
       if (!file) {
         res.status(404).json({ message: 'File not found or you are not the owner' });
         return;
       }
     } else {
-      const folder = await Folder.findOne({ _id: resourceObjectId, owner: userObjectId });
+      const folder = await Folder.findOneByIdAndOwner(resourceId, userId);
       if (!folder) {
         res.status(404).json({ message: 'Folder not found or you are not the owner' });
         return;
@@ -82,31 +78,22 @@ export const createShare = async (req: Request, res: Response): Promise<void> =>
     }
 
     // Upsert share record (prevents duplicates, updates role if already shared)
-    const share = await Share.findOneAndUpdate(
-      {
-        resourceType,
-        resourceId: resourceObjectId,
-        sharedWith: targetObjectId,
-      },
-      {
-        owner: userObjectId,
-        role: role as ShareRole,
-      },
-      {
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true,
-      }
-    ).populate('sharedWith', 'name email');
+    const share = await Share.upsert({
+      resourceType,
+      resourceId,
+      owner: userId,
+      sharedWith: targetUserId,
+      role: role as ShareRole,
+    });
 
     res.status(201).json({
       share: {
-        id: share._id.toString(),
+        id: share._id,
         resourceType: share.resourceType,
-        resourceId: share.resourceId.toString(),
+        resourceId: share.resourceId,
         role: share.role,
         sharedWith: {
-          id: targetUser._id.toString(),
+          id: targetUser._id,
           name: targetUser.name,
           email: targetUser.email,
         },
@@ -141,20 +128,17 @@ export const getShares = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    if (!resourceId || !mongoose.Types.ObjectId.isValid(resourceId)) {
+    if (!isValidId(resourceId)) {
       res.status(400).json({ message: 'Invalid resource ID' });
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
-    const resourceObjectId = new Types.ObjectId(resourceId);
-
     // Only the owner can view the full share list
-    let resourceOwnerId: Types.ObjectId | null = null;
+    let resourceOwnerId: string | null = null;
     let resourceName = '';
 
     if (resourceType === 'file') {
-      const file = await FileModel.findOne({ _id: resourceObjectId, owner: userObjectId });
+      const file = await FileModel.findOneByIdAndOwner(resourceId, userId);
       if (!file) {
         res.status(404).json({ message: 'Resource not found or access denied' });
         return;
@@ -162,7 +146,7 @@ export const getShares = async (req: Request, res: Response): Promise<void> => {
       resourceOwnerId = file.owner;
       resourceName = file.name;
     } else {
-      const folder = await Folder.findOne({ _id: resourceObjectId, owner: userObjectId });
+      const folder = await Folder.findOneByIdAndOwner(resourceId, userId);
       if (!folder) {
         res.status(404).json({ message: 'Resource not found or access denied' });
         return;
@@ -171,30 +155,28 @@ export const getShares = async (req: Request, res: Response): Promise<void> => {
       resourceName = folder.name;
     }
 
-    const ownerUser = await User.findById(resourceOwnerId).select('name email');
+    const ownerUser = await User.findById(resourceOwnerId);
+    const shares = await Share.findByResourceAndOwner(resourceType, resourceId, userId);
 
-    const shares = await Share.find({
-      resourceType,
-      resourceId: resourceObjectId,
-      owner: userObjectId,
-    }).populate('sharedWith', 'name email');
-
-    const formattedShares = shares
-      .filter((s) => s.sharedWith != null)
-      .map((s) => {
-        const u = s.sharedWith as any;
-        return {
-          id: s._id.toString(),
-          role: s.role,
-          sharedWith: {
-            id: u._id.toString(),
-            name: u.name,
-            email: u.email,
-          },
-          createdAt: s.createdAt,
-          updatedAt: s.updatedAt,
-        };
-      });
+    const formattedShares = (
+      await Promise.all(
+        shares.map(async (s) => {
+          const u = await User.findById(s.sharedWith);
+          if (!u) return null;
+          return {
+            id: s._id,
+            role: s.role,
+            sharedWith: {
+              id: u._id,
+              name: u.name,
+              email: u.email,
+            },
+            createdAt: s.createdAt,
+            updatedAt: s.updatedAt,
+          };
+        })
+      )
+    ).filter((s): s is NonNullable<typeof s> => s !== null);
 
     res.status(200).json({
       shares: formattedShares,
@@ -205,7 +187,7 @@ export const getShares = async (req: Request, res: Response): Promise<void> => {
       },
       owner: ownerUser
         ? {
-            id: ownerUser._id.toString(),
+            id: ownerUser._id,
             name: ownerUser.name,
             email: ownerUser.email,
           }
@@ -227,7 +209,12 @@ export const updateShare = async (req: Request, res: Response): Promise<void> =>
     const shareId = req.params.shareId as string;
     const { role } = req.body;
 
-    if (!shareId || !mongoose.Types.ObjectId.isValid(shareId)) {
+    if (!userId) {
+      res.status(401).json({ message: 'Not authenticated' });
+      return;
+    }
+
+    if (!isValidId(shareId)) {
       res.status(400).json({ message: 'Invalid share ID' });
       return;
     }
@@ -237,35 +224,30 @@ export const updateShare = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const share = await Share.findOne({
-      _id: new Types.ObjectId(shareId),
-      owner: new Types.ObjectId(userId),
-    }).populate('sharedWith', 'name email');
-
+    const share = await Share.findOneByIdAndOwner(shareId, userId);
     if (!share) {
       res.status(404).json({ message: 'Share not found or access denied' });
       return;
     }
 
     share.role = role as ShareRole;
-    await share.save();
-
-    const u = share.sharedWith as any;
+    const updatedShare = await Share.save(share);
+    const u = await User.findById(updatedShare.sharedWith);
 
     res.status(200).json({
       share: {
-        id: share._id.toString(),
-        resourceType: share.resourceType,
-        resourceId: share.resourceId.toString(),
-        role: share.role,
+        id: updatedShare._id,
+        resourceType: updatedShare.resourceType,
+        resourceId: updatedShare.resourceId,
+        role: updatedShare.role,
         sharedWith: u
           ? {
-              id: u._id.toString(),
+              id: u._id,
               name: u.name,
               email: u.email,
             }
           : null,
-        updatedAt: share.updatedAt,
+        updatedAt: updatedShare.updatedAt,
       },
       message: 'Share role updated successfully',
     });
@@ -284,22 +266,23 @@ export const deleteShare = async (req: Request, res: Response): Promise<void> =>
     const userId = req.userId;
     const shareId = req.params.shareId as string;
 
-    if (!shareId || !mongoose.Types.ObjectId.isValid(shareId)) {
+    if (!userId) {
+      res.status(401).json({ message: 'Not authenticated' });
+      return;
+    }
+
+    if (!isValidId(shareId)) {
       res.status(400).json({ message: 'Invalid share ID' });
       return;
     }
 
-    const share = await Share.findOne({
-      _id: new Types.ObjectId(shareId),
-      owner: new Types.ObjectId(userId),
-    });
-
+    const share = await Share.findOneByIdAndOwner(shareId, userId);
     if (!share) {
       res.status(404).json({ message: 'Share not found or access denied' });
       return;
     }
 
-    await Share.deleteOne({ _id: share._id });
+    await Share.deleteById(share._id);
 
     res.status(200).json({ message: 'Share access revoked successfully' });
   } catch (error) {
@@ -320,20 +303,16 @@ export const getSharedWithMe = async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const userObjectId = new Types.ObjectId(userId);
-
     // Find all shares where current user is the recipient
-    const shares = await Share.find({ sharedWith: userObjectId })
-      .populate('owner', 'name email')
-      .sort({ createdAt: -1 });
+    const shares = await Share.findByRecipient(userId);
 
     const sharedFiles: any[] = [];
     const sharedFolders: any[] = [];
 
     for (const share of shares) {
-      const ownerInfo = share.owner as any;
+      const ownerInfo = await User.findById(share.owner);
       const ownerObj = ownerInfo
-        ? { id: ownerInfo._id.toString(), name: ownerInfo.name, email: ownerInfo.email }
+        ? { id: ownerInfo._id, name: ownerInfo.name, email: ownerInfo.email }
         : { id: '', name: 'DriveX User', email: '' };
 
       if (share.resourceType === 'file') {
@@ -342,7 +321,7 @@ export const getSharedWithMe = async (req: Request, res: Response): Promise<void
           const formatted = formatFileResponse(file);
           sharedFiles.push({
             ...formatted,
-            shareId: share._id.toString(),
+            shareId: share._id,
             role: share.role,
             sharedAt: share.createdAt,
             owner: ownerObj,
@@ -351,12 +330,12 @@ export const getSharedWithMe = async (req: Request, res: Response): Promise<void
       } else if (share.resourceType === 'folder') {
         const folder = await Folder.findById(share.resourceId);
         if (folder) {
-          const subfolderCount = await Folder.countDocuments({ parentFolder: folder._id });
-          const fileCount = await FileModel.countDocuments({ folder: folder._id });
+          const subfolderCount = await Folder.countByParent(folder._id);
+          const fileCount = await FileModel.countByFolder(folder._id);
           const formatted = formatFolderResponse(folder, subfolderCount + fileCount);
           sharedFolders.push({
             ...formatted,
-            shareId: share._id.toString(),
+            shareId: share._id,
             role: share.role,
             sharedAt: share.createdAt,
             owner: ownerObj,
