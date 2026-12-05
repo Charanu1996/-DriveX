@@ -1,4 +1,5 @@
 import { SearchResult, getFileExtension } from '../types/file';
+import { getAuthHeaders } from './authToken';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
@@ -31,6 +32,7 @@ export const searchApi = {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
+        ...getAuthHeaders(),
       },
       credentials: 'include',
     });

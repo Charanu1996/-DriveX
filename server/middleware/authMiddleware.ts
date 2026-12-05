@@ -21,8 +21,13 @@ export const authenticate = (
   res: Response,
   next: NextFunction
 ): void => {
-  // Read token strictly from HTTP-only cookie
-  const token = req.cookies?.token;
+  // Read token from HTTP-only cookie or Authorization Bearer header (for cross-origin clients)
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : undefined;
+  const token = req.cookies?.token || bearerToken;
 
   if (!token) {
     res.status(401).json({ message: 'Not authenticated, token missing' });

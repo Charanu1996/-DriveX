@@ -1,4 +1,5 @@
 import { AIAskRequest, AIAskResponse, AIFileStatusResponse } from '../types/ai';
+import { getAuthHeaders } from './authToken';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const BASE_URL = `${API_BASE_URL}/api/ai`;
@@ -8,6 +9,7 @@ export const askAI = async (req: AIAskRequest): Promise<AIAskResponse> => {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...getAuthHeaders(),
     },
     credentials: 'include',
     body: JSON.stringify(req),
@@ -24,6 +26,7 @@ export const askAI = async (req: AIAskRequest): Promise<AIAskResponse> => {
 export const indexFileAI = async (fileId: string): Promise<AIFileStatusResponse> => {
   const response = await fetch(`${BASE_URL}/files/${fileId}/index`, {
     method: 'POST',
+    headers: getAuthHeaders(),
     credentials: 'include',
   });
 
@@ -38,6 +41,7 @@ export const indexFileAI = async (fileId: string): Promise<AIFileStatusResponse>
 export const getFileAIStatus = async (fileId: string): Promise<AIFileStatusResponse> => {
   const response = await fetch(`${BASE_URL}/files/${fileId}/status`, {
     method: 'GET',
+    headers: getAuthHeaders(),
     credentials: 'include',
   });
 

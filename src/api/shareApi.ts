@@ -1,4 +1,5 @@
 import { ShareDetailResponse, ShareItem, ShareRole, ShareResourceType } from '../types/share';
+import { getAuthHeaders } from './authToken';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
@@ -16,6 +17,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   const headers = {
     'Content-Type': 'application/json',
+    ...getAuthHeaders(),
     ...(options.headers || {}),
   };
 

@@ -1,4 +1,5 @@
 import { DriveFile, FileListResponse, FileUploadResponse, StorageUsageResponse, getFileExtension } from '../types/file';
+import { getAuthHeaders, getAuthToken } from './authToken';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
@@ -16,6 +17,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   
   const headers = {
     'Content-Type': 'application/json',
+    ...getAuthHeaders(),
     ...(options.headers || {}),
   };
 
@@ -86,6 +88,10 @@ export const fileApi = {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url, true);
       xhr.withCredentials = true; // Send HTTP-only cookie
+      const token = getAuthToken();
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
 
       if (xhr.upload && onProgress) {
         xhr.upload.onprogress = (event) => {
@@ -143,6 +149,7 @@ export const fileApi = {
     try {
       const response = await fetch(url, {
         method: 'GET',
+        headers: getAuthHeaders(),
         credentials: 'include',
       });
 
@@ -240,6 +247,7 @@ export const fileApi = {
     const previewUrl = `${API_BASE_URL}/api/files/${id}/preview`;
     const response = await fetch(previewUrl, {
       method: 'GET',
+      headers: getAuthHeaders(),
       credentials: 'include',
     });
 

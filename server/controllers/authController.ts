@@ -53,7 +53,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const token = signToken(newUser._id);
     setAuthCookie(res, token);
 
-    // Return safe user representation
+    // Return safe user representation (plus token for cross-origin Bearer fallback)
     res.status(201).json({
       user: {
         id: newUser._id,
@@ -61,6 +61,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         email: newUser.email,
         createdAt: newUser.createdAt,
       },
+      token,
     });
   } catch (error: any) {
     console.error('Registration error:', error);
@@ -106,7 +107,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     const token = signToken(user._id);
     setAuthCookie(res, token);
 
-    // Return safe user representation
+    // Return safe user representation (plus token for cross-origin Bearer fallback)
     res.status(200).json({
       user: {
         id: user._id,
@@ -114,6 +115,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         email: user.email,
         createdAt: user.createdAt,
       },
+      token,
     });
   } catch (error: any) {
     console.error('Login error:', error);
